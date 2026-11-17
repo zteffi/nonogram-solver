@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+nonogram-core = { path = "crates/nonogram-core" }
+nonogrid = { version = "0.7.3", default-features = false }
+thiserror = "2.0"
+clap = { version = "4.6", features = ["derive"] }

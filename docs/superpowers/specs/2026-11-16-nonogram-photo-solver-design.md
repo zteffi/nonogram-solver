@@ -1,0 +1,167 @@
+# Nonogram photo solver: design
+
+**Status:** We reviewed the architecture and puzzle detection during brainstorming. Sections marked *(not yet reviewed)* hold defaults chosen when we moved to planning. Review each one before the plan that implements it starts.
+
+## Goal
+
+Take a phone photo of a printed single-color nonogram, read its clues, solve it, and draw the solution back onto the photo. The core is a Rust library that an Android app can use later through BoltFFI.
+
+## What the sample photos show
+
+There are seven photos in `samples/`, taken in 2018–2026 on Samsung and Pixel phones.
+
+- **Layouts:** There are three:
+  - the *Maľované krížovky* magazine: two puzzles per page, a round number badge, dotted clue lines and condensed bold digits, sometimes printed in red ink;
+  - a booklet with a V-shaped page header and a large italic puzzle number: one puzzle per page and regular sans-serif digits;
+  - a gray-framed booklet: very large grids, a gray clue background, and some puzzles printed rotated 90°.
+- **Grid sizes:** from 20×20 to about 40×45, not always square. A thick line marks every 5th cell.
+- **Clue cells:** each clue number sits in its own cell of the clue lattice and has one or two digits. The largest seen is 24.
+- **Photo problems:** page curvature near the spine, perspective, fingers covering cells, out-of-focus areas, shadows, EXIF rotation, and Pixel Ultra HDR JPEGs.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Language | Rust for everything that ships; Python only to train the clue reader | You prefer Rust. The pure-Rust crates cover the image operations we need |
+| Layouts | Detect the puzzle by its structure, not by page layout | Titles, badges and page numbers are never read. A new layout needs only training crops for its font |
+| Image processing | `imageproc` + `image` + `nalgebra` | Pure Rust, so it builds for Android with `cargo-ndk` and no native dependencies |
+| Clue reader | Small CNN trained in PyTorch, exported to ONNX, run with `tract` | One fixed font needs only a tiny model. `tract` is pure Rust |
+| Solver | `nonogrid` 0.7.3 (MIT), default features off | Rust, finds a second solution when one exists, and is fast on 30×30 puzzles |
+| Misread clues | Report them and let the user correct them | The future Android app gets a tap-to-fix screen from the same report |
+| Training labels | Clue files, bootstrapped | The first files are typed by hand. After that, the model drafts them and you correct its mistakes |
+| Android bindings | BoltFFI (`boltffi pack android`), added after v1 | It generates the Kotlin bindings and the per-ABI `.so` files in one step |
+| Fallback | The `opencv` crate, for a single operation only | Only if one operation proves too hard in pure Rust |
+
+## Architecture
+
+| Crate | Responsibility |
+|---|---|
+| `nonogram-core` | `Clues`, `Solution`, the clues file format, clue checks, and the `nonogrid` wrapper |
+| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); draws the overlay |
+| `nonogram-reader` | Clue-cell crop → number and confidence score. Receives the model as bytes |
+| `nonogram` | Facade: `solve_photo(bytes, clue_override) -> Report` and `render_overlay(photo, report) -> Image` |
+| `nonogram-cli` | The `nonogram` binary |
+
+The Python training code lives in `training/`. The trained model goes in `models/clue-reader.onnx` and is committed.
+
+The facade API uses only types an FFI layer can carry: byte buffers, plain structs, enums and error enums. When the bindings crate is added after v1, check that BoltFFI supports each one.
+
+**Data flow:**
+
+1. Decode the JPEG and apply its EXIF orientation.
+2. `nonogram-vision` finds the lattice and crops the clue cells.
+3. `nonogram-reader` reads each cell.
+4. `nonogram-core` checks the clues and solves them.
+5. `nonogram-vision` draws the solution.
+
+## Finding the puzzle (`nonogram-vision`)
+
+Detection runs on a copy scaled to about 2000 px on the long side. The crops come from the full-resolution photo.
+
+1. **Normalize.** Convert to grayscale using the darkest color channel, so red ink becomes as dark as black ink. Divide by a heavily blurred copy to flatten shadows and gray backgrounds. Apply an adaptive threshold.
+2. **Keep only lines.** Close small gaps so dotted lines join up, then open with long horizontal and vertical kernels. Digits and text drop out.
+3. **Trace each line as a curve.** Fit every grid line with a smooth curve. Each cell is the four-sided shape between neighboring curves. This handles page curvature without a global dewarp, and the fit bridges gaps where a finger hides a line.
+4. **Check the structure.** Accept a lattice only if it has:
+   - a solving grid framed by thick lines, with a thick line every 5th cell;
+   - clue strips on two adjacent sides that continue the grid's lines;
+   - an empty corner block where the strips meet;
+   - no edge cut off by the photo border.
+
+   The empty corner sets the orientation. When several lattices pass, the largest wins.
+5. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. If the puzzle is rotated, rotate the patch to match.
+
+If no candidate passes, detection returns `NoPuzzleFound` with a reason such as `CutOffAtEdge` or `NoFiveCellRhythm`. With `--debug-dir`, each step writes its intermediate image.
+
+## Reading clues (`nonogram-reader`) *(not yet reviewed)*
+
+- **Input:** one clue-cell patch, empty cells included. The reader decides which cells are empty.
+- **Model:** a small CNN, under 300 KB, with two output heads:
+  - `tens`: none or 1–5;
+  - `units`: blank or 0–9.
+
+  An empty cell is (none, blank). A number is `tens × 10 + units`. Rare numbers such as 17 or 24 share their digits with common ones, so they need no training examples of their own, which a single "whole number" head would.
+- **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid and gets confidence 0. Numbers below a threshold (default 0.9, tuned in Plan 3) are marked doubtful.
+- **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned. An empty cell between two numbers marks the line as doubtful.
+
+## Checks and solving (`nonogram-core`)
+
+- **Checks:** both axes are non-empty, no clue is 0, each line's clues fit its length, and the row and column totals match.
+- **Solving:** `solve` returns `Unique`, `NoSolution` or `Multiple`, and stops at the second solution. Clues that fail a check return `NoSolution` without running the solver.
+- **No timeout in v1.** Printed puzzles solve in well under a second. The Android app must still call `solve` off the UI thread.
+
+## Drawing the solution *(not yet reviewed)*
+
+`render_overlay` fills each solved cell's quad on the original photo with a translucent dark color. It outlines doubtful clue cells in red. Because the quads come from the lattice in photo coordinates, the overlay follows page curvature.
+
+## Training data and the clues file
+
+**Clues file format** (implemented in Plan 1):
+
+```text
+# Anything after `#` is a comment. Blank lines are ignored.
+rows
+3
+1 1
+0
+columns
+2
+1?
+```
+
+- Each line holds one row's or column's clues, separated by spaces.
+- `0` alone marks a line with no filled cells.
+- A trailing `?` marks a doubtful number. `solve-clues` warns about any that remain.
+
+**Bootstrap loop:**
+
+1. Someone types the clue files for the first 2–3 photos.
+2. `nonogram export-crops photo.jpg clues.txt --out dataset/` matches the detected cells to the typed clues and saves labeled crops.
+3. Train the first model.
+4. For each new photo, `nonogram solve photo.jpg` writes a draft clues file with doubtful numbers marked. Correct it and feed it back into step 2.
+
+*(Not yet reviewed:)* the dataset is one folder per photo, with a `labels.csv` of `path,label` rows. Split training and validation data by photo, never by crop, so crops from one photo don't leak into the validation set.
+
+## Error handling and the report
+
+- **Errors:** `ImageDecode`, `NoPuzzleFound(reason)` and `ModelLoad`.
+- **Report:** everything else is a `Report`:
+  - the lattice summary;
+  - every clue with its confidence and doubtful flag;
+  - the check failures;
+  - the solve outcome.
+- **The command-line tool** writes the overlay and a clues file with `?` marks. It accepts `--clues fixed.txt` to re-solve with your corrections and skip the reader.
+- **Exit codes:**
+
+  | Code | Meaning |
+  |---|---|
+  | 0 | Unique solution |
+  | 1 | Bad input |
+  | 2 | Usage error (from clap) |
+  | 3 | Check failed |
+  | 4 | No solution |
+  | 5 | More than one solution |
+
+## Testing *(not yet reviewed)*
+
+- **Unit tests** in every crate.
+- **Clue fixtures:** transcribed clue files for the sample puzzles. Each must solve to exactly one solution, which also proves the transcription is right.
+- **Detection golden tests:** for each fixture photo, the expected grid size, clue-strip depths and orientation.
+- **End to end:** photo → `Unique` solution equal to the fixture's solution.
+- **Reader accuracy:** a script reports accuracy per number on held-out photos.
+
+## Privacy
+
+The sample photos carry GPS coordinates in their EXIF data. Before committing photos as fixtures, strip GPS with `exiftool -gps:all= -overwrite_original` and keep the orientation tag, since detection must handle it. `samples/` stays git-ignored. If the repository ever goes public, check the publisher's terms before publishing its puzzles.
+
+## Roadmap
+
+1. **Plan 1, core and solver:** the workspace, `nonogram-core`, and `nonogram solve-clues`. Planned in `docs/superpowers/plans/2026-11-16-plan-1-core-and-solver.md`.
+2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle.
+3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline, the ONNX export, `nonogram-reader` on `tract`, and an accuracy report.
+4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`.
+5. **After v1:** BoltFFI bindings and the Android app.
+
+## Open questions
+
+- Does this publisher print `0` for an empty line, or leave the strip blank? This decides whether "every line has a clue" can serve as a detection check. Look for an example during Plan 2.
+- Is 32×32 enough for two-digit cells in large grids? Measure the cell pixel size on the 40×45 sample in Plan 2. If it's too small, raise the size in Plan 3.
