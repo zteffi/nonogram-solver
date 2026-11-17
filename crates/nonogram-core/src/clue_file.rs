@@ -99,6 +99,37 @@ impl ClueFile {
             doubtful,
         })
     }
+
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for (axis, header) in [(Axis::Row, "rows"), (Axis::Column, "columns")] {
+            out.push_str(header);
+            out.push('\n');
+            for (line, numbers) in self.clues.lines(axis).iter().enumerate() {
+                let tokens: Vec<String> = if numbers.is_empty() {
+                    vec![self.token(axis, line, 0, 0)]
+                } else {
+                    numbers
+                        .iter()
+                        .enumerate()
+                        .map(|(index, &n)| self.token(axis, line, index, n))
+                        .collect()
+                };
+                out.push_str(&tokens.join(" "));
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    fn token(&self, axis: Axis, line: usize, index: usize, number: u32) -> String {
+        let clue = ClueRef { axis, line, index };
+        if self.doubtful.contains(&clue) {
+            format!("{number}?")
+        } else {
+            number.to_string()
+        }
+    }
 }
 
 /// Returns the line's numbers (empty for `0`) and the indexes marked with `?`.
@@ -169,6 +200,14 @@ columns
                 },
             ]
         );
+    }
+
+    #[test]
+    fn to_text_round_trips() {
+        let file = ClueFile::parse(SMALL).unwrap();
+        let text = file.to_text();
+        assert_eq!(text, "rows\n2\n0\n1 1?\ncolumns\n2?\n1\n");
+        assert_eq!(ClueFile::parse(&text).unwrap(), file);
     }
 
     #[test]
