@@ -46,3 +46,12 @@ fn exits_1_for_a_missing_file() {
     let output = run("does-not-exist.txt");
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn solves_a_real_booklet_puzzle() {
+    let output = run("booklet-puzzle-01.txt");
+    assert_eq!(output.status.code(), Some(0));
+    let expected =
+        std::fs::read_to_string(format!("{FIXTURES}/booklet-puzzle-01.solution.txt")).unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
