@@ -30,7 +30,7 @@ pub fn solve(clues: &Clues) -> SolveOutcome {
     let mut found = Vec::new();
     collect_solutions(board, &mut found);
 
-    let to_solution = |cells: &Vec<BinaryColor>| {
+    let to_solution = |cells: &[BinaryColor]| {
         Solution::new(
             clues.width(),
             clues.height(),
@@ -66,7 +66,7 @@ fn collect_solutions(board: Board<BinaryBlock>, out: &mut Vec<Vec<BinaryColor>>)
         None,
         None,
     ) {
-        // The clues contradict each other.
+        // This board, with any cells forced by branching, has no solution.
         Err(_) => {}
         // Line propagation alone finished the board.
         Ok(None) => push(out, shared.read().make_snapshot()),
