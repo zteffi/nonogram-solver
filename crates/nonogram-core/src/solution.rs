@@ -39,7 +39,11 @@ impl Solution {
         let mut out = String::with_capacity((self.width + 1) * self.height);
         for row in 0..self.height {
             for column in 0..self.width {
-                out.push(if self.is_filled(row, column) { '#' } else { '.' });
+                out.push(if self.is_filled(row, column) {
+                    '#'
+                } else {
+                    '.'
+                });
             }
             out.push('\n');
         }
