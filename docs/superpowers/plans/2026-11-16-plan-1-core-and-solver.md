@@ -1011,6 +1011,7 @@ git commit -m "feat(core): add clue checks"
 **Files:**
 - Create: `crates/nonogram-core/src/solve.rs`
 - Modify: `crates/nonogram-core/src/lib.rs`
+- Create: `crates/nonogram-core/tests/solve_matches_brute_force.rs`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1352,13 +1353,14 @@ Create `crates/nonogram-core/tests/solve_matches_brute_force.rs`:
 
 ```rust
 //! Cross-checks `solve()` against an exact brute-force solver on small random
-//! puzzles. `nonogrid`'s own search can stop early and miss solutions, and
-//! `solve()` has to make up for that; this guards against regressions in it,
-//! whatever the `nonogrid` version does.
+//! puzzles, including unsolvable and ambiguous clue sets. `nonogrid`'s own
+//! search can stop early and miss solutions, but it rarely does on these
+//! puzzles; the regression tests in `solve.rs` are the targeted guards for
+//! those early stops. This covers general correctness of `solve()`.
 
 use nonogram_core::{Clues, Solution, SolveOutcome, check, solve};
 
-const CASES: usize = 4000;
+const CASES: usize = 10000;
 
 /// xorshift64 with a fixed seed, so failures reproduce.
 struct Rng(u64);
@@ -1418,7 +1420,10 @@ fn placements(clue: &[u32], len: usize) -> Vec<Vec<bool>> {
         let block = block as usize;
         let needed: usize = rest.iter().map(|&n| n as usize + 1).sum();
         let start = line.len();
-        for pos in start..=len.saturating_sub(block + needed) {
+        let Some(slack) = len.checked_sub(start + block + needed) else {
+            return;
+        };
+        for pos in start..=start + slack {
             let mut next = line.to_vec();
             next.resize(pos, false);
             next.extend(std::iter::repeat_n(true, block));
@@ -1538,25 +1543,29 @@ fn solve_matches_brute_force() {
         let mut clues = clues_of(width, height, |r, c| cells[r * width + c]);
         verify(&clues);
 
-        // Every other case also checks a clue set nudged by one, which is
-        // often unsolvable.
+        // Every other case also moves one unit from one clue number to
+        // another on the same axis. The sums still match, so `check()` often
+        // passes and the clues are often unsolvable.
         if case % 2 == 0 {
-            let axis_rows = rng.below(2) == 0;
-            let lines = if axis_rows {
+            let lines = if rng.below(2) == 0 {
                 &mut clues.rows
             } else {
                 &mut clues.columns
             };
-            let line = &mut lines[rng.below(if axis_rows { height } else { width })];
-            if !line.is_empty() {
-                let n = rng.below(line.len());
-                if rng.below(2) == 0 {
-                    line[n] += 1;
-                } else if line[n] > 1 {
-                    line[n] -= 1;
-                }
-                if check(&clues).is_empty() {
-                    verify(&clues);
+            let numbers: Vec<(usize, usize)> = lines
+                .iter()
+                .enumerate()
+                .flat_map(|(l, line)| (0..line.len()).map(move |n| (l, n)))
+                .collect();
+            if numbers.len() >= 2 {
+                let (la, na) = numbers[rng.below(numbers.len())];
+                let (lb, nb) = numbers[rng.below(numbers.len())];
+                if (la, na) != (lb, nb) && lines[lb][nb] > 1 {
+                    lines[la][na] += 1;
+                    lines[lb][nb] -= 1;
+                    if check(&clues).is_empty() {
+                        verify(&clues);
+                    }
                 }
             }
         }
