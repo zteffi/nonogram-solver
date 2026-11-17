@@ -998,8 +998,6 @@ git commit -m "feat(core): add clue checks"
   - `Ok(None)` means line propagation alone solved the board.
   - `Ok(Some(search))` means probing or backtracking ran. In that case, `search.solutions` holds up to `max_solutions` distinct solutions. The search isn't exhaustive: it can return with unknown cells left and no solutions, or with one solution while more exist. Whatever it leaves on the board is proven.
 - `solve` therefore branches on an unknown cell (black, then white) and re-runs the search until it has 2 solutions or has covered every branch.
-
-The shipped `solve.rs` differs from the code block below; see the commit `fix(core): find every solution when nonogrid's search stops early`.
 - `Board::with_descriptions_and_palette(rows, columns, None)` builds a black-and-white board. The plain `with_descriptions` is test-only inside `nonogrid`.
 - `RcBoard::new` wraps the board in `nonogrid`'s shared-mutable pointer. `Board::make_snapshot()` returns the cells row by row.
 - `Description::new` silently drops zeros, so `solve` must run `check` first to keep a `0` clue from passing as a valid puzzle.
@@ -1063,6 +1061,120 @@ mod tests {
     fn reports_no_solution_when_checks_fail() {
         assert_eq!(solve(&clues(&[&[1]], &[&[2]])), SolveOutcome::NoSolution);
     }
+
+    #[test]
+    fn solves_by_line_propagation_alone() {
+        let SolveOutcome::Unique(solution) = solve(&clues(&[&[2], &[1]], &[&[2], &[1]])) else {
+            panic!("expected a unique solution");
+        };
+        assert_eq!(solution.to_ascii(), "##\n#.\n");
+    }
+
+    // nonogrid's own search stops early on the next three puzzles.
+
+    #[test]
+    fn finds_both_solutions_when_the_search_stops_early() {
+        let SolveOutcome::Multiple(first, second) = solve(&clues(
+            &[&[2, 1], &[1, 1, 1]],
+            &[&[1], &[1], &[1], &[], &[1], &[1], &[1]],
+        )) else {
+            panic!("expected multiple solutions");
+        };
+        let mut both = [first.to_ascii(), second.to_ascii()];
+        both.sort();
+        assert_eq!(
+            both,
+            [
+                "##...#.\n..#.#.#\n".to_string(),
+                ".##..#.\n#...#.#\n".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_a_unique_solution_the_search_misses() {
+        let puzzle = clues(
+            &[
+                &[1, 1, 2],
+                &[1, 1, 1],
+                &[1],
+                &[1, 1],
+                &[2, 2],
+                &[1, 1, 2],
+                &[1, 1, 1],
+                &[2, 2],
+                &[1, 2],
+            ],
+            &[
+                &[2, 1, 1, 1],
+                &[2],
+                &[1, 2],
+                &[2, 1],
+                &[2, 2],
+                &[1, 1, 1, 1],
+                &[],
+                &[1],
+                &[2, 1],
+                &[2, 1],
+            ],
+        );
+        let SolveOutcome::Unique(solution) = solve(&puzzle) else {
+            panic!("expected a unique solution");
+        };
+        assert_eq!(
+            solution.to_ascii(),
+            "#.#.##....\n#...#..#..\n.....#....\n#...#.....\n....##..##\n\
+             #..#....##\n.#.#.#....\n.##.....##\n#.##......\n"
+        );
+    }
+
+    #[test]
+    fn finds_a_second_solution_the_search_misses() {
+        let puzzle = clues(
+            &[
+                &[1, 1, 1],
+                &[2, 1],
+                &[2, 2, 2, 1],
+                &[2, 1],
+                &[1, 2, 1, 1, 1],
+                &[1, 2],
+                &[2, 2],
+                &[2, 2],
+                &[1, 2, 1],
+                &[2, 2, 1],
+            ],
+            &[
+                &[1, 1],
+                &[2],
+                &[3, 1, 1],
+                &[1, 3],
+                &[3, 1, 1],
+                &[1, 1, 1],
+                &[3, 1],
+                &[1, 2, 2],
+                &[2, 1],
+                &[1],
+                &[1, 2, 1],
+                &[1, 3],
+            ],
+        );
+        let SolveOutcome::Multiple(first, second) = solve(&puzzle) else {
+            panic!("expected multiple solutions");
+        };
+        let mut both = [first.to_ascii(), second.to_ascii()];
+        both.sort();
+        assert_eq!(
+            both,
+            [
+                "#...#.....#.\n...##...#...\n.##.##.##.#.\n.##.......#.\n#.##..#..#.#\n\
+                 ...#..##....\n..##..##....\n....##....##\n..#...##...#\n....##.##..#\n"
+                    .to_string(),
+                "..#.#..#....\n.##.#.......\n.##.##.##..#\n.......##.#.\n#..##.#..#.#\n\
+                 ......#...##\n.....##...##\n..##...##...\n#..##..#....\n..##.##...#.\n"
+                    .to_string(),
+            ]
+        );
+    }
 }
 ```
 
@@ -1097,13 +1209,16 @@ use nonogrid::{BinaryBlock, BinaryColor, Board, Description, FullProbe, LineSolv
 
 use crate::{Clues, Solution, check};
 
+/// Enough to tell unique from ambiguous.
+const MAX_SOLUTIONS: usize = 2;
+
 /// Result of solving a puzzle. Printed puzzles have exactly one solution,
 /// so `NoSolution` and `Multiple` both point at a misread clue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolveOutcome {
     Unique(Solution),
     NoSolution,
-    /// Two of the solutions; there may be more.
+    /// Two of the solutions, in no particular order; there may be more.
     Multiple(Solution, Solution),
 }
 
@@ -1114,11 +1229,14 @@ pub fn solve(clues: &Clues) -> SolveOutcome {
         return SolveOutcome::NoSolution;
     }
 
-    let board = RcBoard::new(Board::with_descriptions_and_palette(
+    let board = Board::with_descriptions_and_palette(
         descriptions(&clues.rows),
         descriptions(&clues.columns),
         None,
-    ));
+    );
+    let mut found = Vec::new();
+    collect_solutions(board, &mut found);
+
     let to_solution = |cells: &[BinaryColor]| {
         Solution::new(
             clues.width(),
@@ -1129,25 +1247,62 @@ pub fn solve(clues: &Clues) -> SolveOutcome {
                 .collect(),
         )
     };
+    match found.as_slice() {
+        [] => SolveOutcome::NoSolution,
+        [only] => SolveOutcome::Unique(to_solution(only)),
+        [first, second, ..] => SolveOutcome::Multiple(to_solution(first), to_solution(second)),
+    }
+}
 
+/// Adds distinct solutions of `board` to `out` until it holds `MAX_SOLUTIONS`.
+///
+/// `nonogrid`'s search can stop early with unknown cells left, and with fewer
+/// solutions than exist. Whatever it leaves on the board is proven, so when
+/// cells remain unknown this branches on one of them and searches each side.
+fn collect_solutions(board: Board<BinaryBlock>, out: &mut Vec<Vec<BinaryColor>>) {
+    fn push(out: &mut Vec<Vec<BinaryColor>>, cells: Vec<BinaryColor>) {
+        if !out.contains(&cells) {
+            out.push(cells);
+        }
+    }
+
+    let shared = RcBoard::new(board);
     match nonogrid::solve::<_, LineSolver<_>, FullProbe<_>>(
-        RcBoard::clone(&board),
-        Some(2),
+        RcBoard::clone(&shared),
+        Some(MAX_SOLUTIONS),
         None,
         None,
     ) {
-        Err(_) => SolveOutcome::NoSolution,
+        // This board, with any cells forced by branching, has no solution.
+        Err(_) => {}
         // Line propagation alone finished the board.
-        Ok(None) => SolveOutcome::Unique(to_solution(&board.read().make_snapshot())),
-        Ok(Some(search)) => match search.solutions.as_slice() {
-            // Probing finished the board before any guessing.
-            [] if board.read().is_solved_full() => {
-                SolveOutcome::Unique(to_solution(&board.read().make_snapshot()))
+        Ok(None) => push(out, shared.read().make_snapshot()),
+        Ok(Some(search)) => {
+            for cells in search.solutions {
+                push(out, cells);
             }
-            [] => SolveOutcome::NoSolution,
-            [only] => SolveOutcome::Unique(to_solution(only)),
-            [first, second, ..] => SolveOutcome::Multiple(to_solution(first), to_solution(second)),
-        },
+            if out.len() >= MAX_SOLUTIONS {
+                return;
+            }
+            let board = shared.read();
+            if board.is_solved_full() {
+                push(out, board.make_snapshot());
+                return;
+            }
+            let point = board
+                .unsolved_cells()
+                .next()
+                .expect("an unsolved board has unknown cells");
+            for color in [BinaryColor::Black, BinaryColor::White] {
+                let child = RcBoard::new(board.clone());
+                Board::set_color_with_callback(&child, &point, &color);
+                let child = child.read().clone();
+                collect_solutions(child, out);
+                if out.len() >= MAX_SOLUTIONS {
+                    return;
+                }
+            }
+        }
     }
 }
 
