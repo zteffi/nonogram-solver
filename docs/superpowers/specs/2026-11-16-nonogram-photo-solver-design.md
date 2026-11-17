@@ -26,7 +26,7 @@ There are seven photos in `samples/`, taken in 2018–2026 on Samsung and Pixel 
 | Layouts | Detect the puzzle by its structure, not by page layout | Titles, badges and page numbers are never read. A new layout needs only training crops for its font |
 | Image processing | `imageproc` + `image` + `nalgebra` | Pure Rust, so it builds for Android with `cargo-ndk` and no native dependencies |
 | Clue reader | Small CNN trained in PyTorch, exported to ONNX, run with `tract` | One fixed font needs only a tiny model. `tract` is pure Rust |
-| Solver | `nonogrid` 0.7.3 (MIT), default features off | Rust, finds a second solution when one exists, and is fast on 30×30 puzzles |
+| Solver | `nonogrid` 0.7.3 (MIT), default features off | Rust and fast on 30×30 puzzles. Its own search can miss solutions, so `solve.rs` wraps it in a branching search that finds a second solution whenever one exists |
 | Misread clues | Report them and let the user correct them | The future Android app gets a tap-to-fix screen from the same report |
 | Training labels | Clue files, bootstrapped | The first files are typed by hand. After that, the model drafts them and you correct its mistakes |
 | Android bindings | BoltFFI (`boltffi pack android`), added after v1 | It generates the Kotlin bindings and the per-ABI `.so` files in one step |
