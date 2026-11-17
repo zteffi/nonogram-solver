@@ -996,7 +996,10 @@ git commit -m "feat(core): add clue checks"
 - `nonogrid::solve::<B, S, P>(board, max_solutions, timeout, max_depth)` returns `Result<Option<backtracking::Solver>, String>`.
   - `Err` means the clues contradict each other.
   - `Ok(None)` means line propagation alone solved the board.
-  - `Ok(Some(search))` means probing or backtracking ran. In that case, `search.solutions` holds up to `max_solutions` distinct solutions. If it's empty, probing either finished the board or found nothing.
+  - `Ok(Some(search))` means probing or backtracking ran. In that case, `search.solutions` holds up to `max_solutions` distinct solutions. The search isn't exhaustive: it can return with unknown cells left and no solutions, or with one solution while more exist. Whatever it leaves on the board is proven.
+- `solve` therefore branches on an unknown cell (black, then white) and re-runs the search until it has 2 solutions or has covered every branch.
+
+The shipped `solve.rs` differs from the code block below; see the commit `fix(core): find every solution when nonogrid's search stops early`.
 - `Board::with_descriptions_and_palette(rows, columns, None)` builds a black-and-white board. The plain `with_descriptions` is test-only inside `nonogrid`.
 - `RcBoard::new` wraps the board in `nonogrid`'s shared-mutable pointer. `Board::make_snapshot()` returns the cells row by row.
 - `Description::new` silently drops zeros, so `solve` must run `check` first to keep a `0` clue from passing as a valid puzzle.
@@ -1178,7 +1181,7 @@ pub use solve::{SolveOutcome, solve};
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `cargo test -p nonogram-core`
-Expected: `test result: ok. 23 passed; 0 failed`. That's every core test: clues 2, solution 3, clue_file 8, checks 6, solve 4.
+Expected: `test result: ok. 27 passed; 0 failed`. That's every core test: clues 2, solution 3, clue_file 8, checks 6, solve 8.
 
 - [ ] **Step 5: Commit**
 
@@ -1592,7 +1595,7 @@ Expected: ends with `Finished`, with no warnings.
 - [ ] **Step 3: Run the whole test suite**
 
 Run: `cargo test`
-Expected: `nonogram-core` reports `23 passed`, `nonogram-cli` reports `5 passed`, and nothing fails.
+Expected: `nonogram-core` reports `27 passed`, `nonogram-cli` reports `5 passed`, and nothing fails.
 
 - [ ] **Step 4: Confirm no photos are tracked**
 
