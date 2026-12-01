@@ -2,5 +2,6 @@
 
 mod ink;
 mod photo;
+mod runs;
 
 pub use photo::{ImageDecodeError, load_photo};
