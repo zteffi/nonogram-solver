@@ -1,5 +1,6 @@
 //! Finds a nonogram's cell lattice in a photo and crops its clue cells.
 
+mod candidates;
 mod curve;
 mod ink;
 mod lattice;
