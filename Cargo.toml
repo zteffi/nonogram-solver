@@ -13,3 +13,5 @@ nonogram-core = { path = "crates/nonogram-core" }
 nonogrid = { version = "=0.7.3", default-features = false }
 thiserror = "2.0"
 clap = { version = "4.6", features = ["derive"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+imageproc = { version = "0.27.0", default-features = false }
