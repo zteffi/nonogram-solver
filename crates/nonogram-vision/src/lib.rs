@@ -3,6 +3,7 @@
 mod curve;
 mod ink;
 mod lattice;
+mod lines;
 mod photo;
 mod runs;
 
