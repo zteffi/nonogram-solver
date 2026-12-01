@@ -2,7 +2,9 @@
 
 mod curve;
 mod ink;
+mod lattice;
 mod photo;
 mod runs;
 
+pub use lattice::{Lattice, Orientation, Point};
 pub use photo::{ImageDecodeError, load_photo};
