@@ -1,4 +1,4 @@
-# Puzzle 1 (20x20), transcribed from samples/PXL_20260204_151818094.MP.jpg.
+# Puzzle 1 (20x20), transcribed from fixtures/photos/booklet-puzzle-01.jpg.
 rows
 1 1
 3 2 2

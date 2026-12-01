@@ -48,10 +48,22 @@ fn exits_1_for_a_missing_file() {
 }
 
 #[test]
-fn solves_a_real_booklet_puzzle() {
-    let output = run("booklet-puzzle-01.txt");
-    assert_eq!(output.status.code(), Some(0));
-    let expected =
-        std::fs::read_to_string(format!("{FIXTURES}/booklet-puzzle-01.solution.txt")).unwrap();
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+fn solves_every_sample_puzzle() {
+    for name in [
+        "booklet-puzzle-01",
+        "booklet-puzzle-05",
+        "booklet-puzzle-14",
+        "gray-booklet-puzzle-18",
+        "magazine-puzzle-09",
+        "magazine-puzzle-31",
+    ] {
+        let output = run(&format!("{name}.txt"));
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        let expected = std::fs::read_to_string(format!("{FIXTURES}/{name}.solution.txt")).unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            expected,
+            "{name}"
+        );
+    }
 }
