@@ -8,13 +8,13 @@ Take a phone photo of a printed single-color nonogram, read its clues, solve it,
 
 ## What the sample photos show
 
-There are seven photos in `samples/`, taken in 2018–2026 on Samsung and Pixel phones.
+There are six photos in `samples/`, taken in 2018–2026 on Samsung, Fairphone and Pixel phones. `fixtures/photos/` holds GPS-stripped copies, named after the complete puzzle each one shows.
 
 - **Layouts:** There are three:
   - the *Maľované krížovky* magazine: two puzzles per page, a round number badge, dotted clue lines and condensed bold digits, sometimes printed in red ink;
   - a booklet with a V-shaped page header and a large italic puzzle number: one puzzle per page and regular sans-serif digits;
   - a gray-framed booklet: very large grids, a gray clue background, and some puzzles printed rotated 90°.
-- **Grid sizes:** from 20×20 to about 40×45, not always square. A thick line marks every 5th cell.
+- **Grid sizes:** from 30×15 to 30×45, 15 to 45 cells per side, not always square. A thick line marks every 5th cell. The clue strips are 3 to 11 cells deep.
 - **Clue cells:** each clue number sits in its own cell of the clue lattice and has one or two digits. The largest seen is 24.
 - **Photo problems:** page curvature near the spine, perspective, fingers covering cells, out-of-focus areas, shadows, EXIF rotation, and Pixel Ultra HDR JPEGs.
 
@@ -59,18 +59,21 @@ The facade API uses only types an FFI layer can carry: byte buffers, plain struc
 Detection runs on a copy scaled to about 2000 px on the long side. The crops come from the full-resolution photo.
 
 1. **Normalize.** Convert to grayscale using the darkest color channel, so red ink becomes as dark as black ink. Divide by a heavily blurred copy to flatten shadows and gray backgrounds. Apply an adaptive threshold.
-2. **Keep only lines.** Close small gaps so dotted lines join up, then open with long horizontal and vertical kernels. Digits and text drop out.
-3. **Trace each line as a curve.** Fit every grid line with a smooth curve. Each cell is the four-sided shape between neighboring curves. This handles page curvature without a global dewarp, and the fit bridges gaps where a finger hides a line.
-4. **Check the structure.** Accept a lattice only if it has:
-   - a solving grid framed by thick lines, with a thick line every 5th cell;
-   - clue strips on two adjacent sides that continue the grid's lines;
-   - an empty corner block where the strips meet;
-   - no edge cut off by the photo border.
+2. **Keep only lines.** Close gaps of up to 3 pixels along each direction, then keep only runs of ink at least 24 pixels long. Digits and text drop out. So do most dotted and faint clue-strip lines, which the later steps don't need.
+3. **Trace each line as a curve.** Fit every line with a cubic curve, joining pieces that line up. Lines that cross, directly or through other lines, form one candidate.
+4. **Check the structure.** Accept a candidate only if:
+   - none of its lines runs into the photo's edge;
+   - its thick lines border 5-cell blocks, with at most one shorter block, on the side away from the clues;
+   - the grid's lines continue past exactly two adjacent borders into clue strips. How far they continue, in cells, is each strip's depth;
+   - no line crosses the corner block where the strips meet.
 
-   The empty corner sets the orientation. When several lattices pass, the largest wins.
-5. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. If the puzzle is rotated, rotate the patch to match.
+   The strips' sides set the orientation. When several candidates pass, the largest grid wins.
+5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. Strip lines are spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. This handles page curvature without a global dewarp.
+6. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. The lattice is numbered in the puzzle's own orientation, so the patches come out upright.
 
-If no candidate passes, detection returns `NoPuzzleFound` with a reason such as `CutOffAtEdge` or `NoFiveCellRhythm`. With `--debug-dir`, each step writes its intermediate image.
+If no candidate passes, detection returns `NoPuzzleFound` with the largest candidate's reason: `NoGrid`, `CutOffAtEdge`, `NoFiveCellRhythm`, `NoClueStrips` or `CornerNotEmpty`. With `--debug-dir`, each step writes its intermediate image.
+
+A finger that hides the middle of a thick line can split it into pieces too short to border a block, and detection then fails with `NoFiveCellRhythm`. Thin lines hidden the same way are interpolated.
 
 ## Reading clues (`nonogram-reader`) *(not yet reviewed)*
 
@@ -146,6 +149,7 @@ columns
 - **Unit tests** in every crate.
 - **Clue fixtures:** transcribed clue files for the sample puzzles. Each must solve to exactly one solution, which also proves the transcription is right.
 - **Detection golden tests:** for each fixture photo, the expected grid size, clue-strip depths and orientation.
+- **Synthetic puzzles:** drawn lattices test each detection step and each rejection reason without photos.
 - **End to end:** photo → `Unique` solution equal to the fixture's solution.
 - **Reader accuracy:** a script reports accuracy per number on held-out photos.
 
@@ -156,12 +160,13 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 ## Roadmap
 
 1. **Plan 1, core and solver:** the workspace, `nonogram-core`, and `nonogram solve-clues`. Planned in `docs/superpowers/plans/2026-11-16-plan-1-core-and-solver.md`.
-2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle.
+2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
 3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline, the ONNX export, `nonogram-reader` on `tract`, and an accuracy report.
 4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`.
 5. **After v1:** BoltFFI bindings and the Android app.
 
 ## Open questions
 
-- Does this publisher print `0` for an empty line, or leave the strip blank? This decides whether "every line has a clue" can serve as a detection check. Look for an example during Plan 2.
-- Is 32×32 enough for two-digit cells in large grids? Measure the cell pixel size on the 40×45 sample in Plan 2. If it's too small, raise the size in Plan 3.
+- Does this publisher print `0` for an empty line, or leave the strip blank? None of the six sample puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
+
+**Resolved in Plan 2:** 32×32 patches are big enough. The smallest clue cells, in the 30×45 gray-booklet puzzle, measure about 40×39 pixels in the photo, and two-digit clues stay legible after the warp.

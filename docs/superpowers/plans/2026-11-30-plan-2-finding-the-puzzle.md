@@ -4605,7 +4605,7 @@ There are six photos in `samples/`, taken in 2018–2026 on Samsung, Fairphone a
 Replace the **Grid sizes** bullet with:
 
 ```markdown
-- **Grid sizes:** from 20×20 to 30×45, not always square. A thick line marks every 5th cell. The clue strips are 3 to 11 cells deep.
+- **Grid sizes:** from 30×15 to 30×45, 15 to 45 cells per side, not always square. A thick line marks every 5th cell. The clue strips are 3 to 11 cells deep.
 ```
 
 In `Finding the puzzle`, replace steps 2 to 5 and the paragraph after them with:
