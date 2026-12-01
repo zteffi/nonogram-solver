@@ -2,6 +2,9 @@
 
 mod candidates;
 mod curve;
+mod detect;
+#[cfg(test)]
+mod drawing;
 mod ink;
 mod lattice;
 mod lines;
