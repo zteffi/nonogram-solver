@@ -11,4 +11,5 @@ path = "src/main.rs"
 
 [dependencies]
 nonogram-core.workspace = true
+nonogram-vision.workspace = true
 clap.workspace = true

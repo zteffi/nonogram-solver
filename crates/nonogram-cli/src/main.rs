@@ -6,6 +6,9 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use nonogram_core::{ClueFile, SolveOutcome, check, solve};
+use nonogram_vision::{
+    DebugImages, Lattice, Orientation, crop_clue_cells, detect, load_photo, mosaic,
+};
 
 /// Exit codes, so scripts can tell failures apart. clap uses 2 for usage errors.
 const EXIT_BAD_INPUT: u8 = 1;
@@ -27,12 +30,89 @@ enum Command {
         /// Path to the clues file.
         path: PathBuf,
     },
+    /// Find the puzzle in a photo and print its size.
+    Detect {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Write an image of each detection step into this directory.
+        #[arg(long)]
+        debug_dir: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::SolveClues { path } => solve_clues(&path),
+        Command::Detect { photo, debug_dir } => detect_puzzle(&photo, debug_dir.as_deref()),
     }
+}
+
+fn detect_puzzle(path: &Path, debug_dir: Option<&Path>) -> ExitCode {
+    let photo = match fs::read(path) {
+        Ok(bytes) => match load_photo(&bytes) {
+            Ok(photo) => photo,
+            Err(err) => {
+                eprintln!("error: {}: {err}", path.display());
+                return ExitCode::from(EXIT_BAD_INPUT);
+            }
+        },
+        Err(err) => {
+            eprintln!("error: can't read {}: {err}", path.display());
+            return ExitCode::from(EXIT_BAD_INPUT);
+        }
+    };
+    let mut debug = debug_dir.map(|_| DebugImages::default());
+    let result = detect(&photo, debug.as_mut());
+    // Write the debug images even when detection fails: they show where it went wrong.
+    if let (Some(dir), Some(mut debug)) = (debug_dir, debug) {
+        if let Ok(lattice) = &result {
+            debug.add("clue-cells", mosaic(&crop_clue_cells(&photo, lattice)));
+        }
+        if let Err(err) = write_images(dir, &debug) {
+            eprintln!(
+                "error: can't write debug images to {}: {err}",
+                dir.display()
+            );
+            return ExitCode::from(EXIT_BAD_INPUT);
+        }
+    }
+    match result {
+        Ok(lattice) => {
+            print!("{}", describe(&lattice));
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error: {}: {err}", path.display());
+            ExitCode::from(EXIT_BAD_INPUT)
+        }
+    }
+}
+
+fn write_images(dir: &Path, debug: &DebugImages) -> Result<(), Box<dyn std::error::Error>> {
+    fs::create_dir_all(dir)?;
+    for (name, image) in &debug.images {
+        image.save(dir.join(format!("{name}.png")))?;
+    }
+    Ok(())
+}
+
+fn describe(lattice: &Lattice) -> String {
+    let turned = match lattice.orientation {
+        Orientation::Upright => "upright",
+        Orientation::Clockwise90 => "turned clockwise",
+        Orientation::Rotated180 => "upside down",
+        Orientation::CounterClockwise90 => "turned counterclockwise",
+    };
+    let (width, height) = lattice.clue_cell_size();
+    format!(
+        "grid {}x{}, {turned}\nclue cells: {} above each column, {} left of each row\nclue cell size: {:.0}x{:.0} px\n",
+        lattice.grid_width,
+        lattice.grid_height,
+        lattice.top_depth,
+        lattice.left_depth,
+        width,
+        height
+    )
 }
 
 fn solve_clues(path: &Path) -> ExitCode {
