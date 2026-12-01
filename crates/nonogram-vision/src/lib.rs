@@ -1,6 +1,7 @@
 //! Finds a nonogram's cell lattice in a photo and crops its clue cells.
 
 mod candidates;
+mod crop;
 mod curve;
 mod detect;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod rhythm;
 mod runs;
 mod structure;
 
+pub use crop::{ClueCells, PATCH_SIZE, crop_clue_cells, mosaic};
 pub use detect::{DebugImages, NoPuzzleFound, detect};
 pub use lattice::{Lattice, Orientation, Point};
 pub use photo::{ImageDecodeError, load_photo};
