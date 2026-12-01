@@ -4,6 +4,7 @@ use crate::candidates::{Candidate, candidates};
 use crate::ink::{flatten, threshold};
 use crate::lines::{TraceSettings, trace_lines};
 use crate::photo::darkest_channel;
+use crate::rhythm::RhythmSettings;
 use crate::runs::{Direction, close_gaps, keep_long_runs};
 
 // Detection runs on a copy 2000 pixels on its long side. Every pixel
@@ -26,6 +27,10 @@ const TRACE: TraceSettings = TraceSettings {
 };
 /// Line ends this close count as crossing.
 const CROSSING_TOLERANCE: f64 = 8.0;
+pub(crate) const RHYTHM: RhythmSettings = RhythmSettings {
+    crossing_tolerance: CROSSING_TOLERANCE,
+    thick_ratio: 1.6,
+};
 /// Lines that cross fewer lines than this aren't grid lines.
 const MIN_CROSSINGS: usize = 5;
 /// Candidates with fewer lines than this in either direction aren't grids.

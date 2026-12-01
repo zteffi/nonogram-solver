@@ -9,6 +9,7 @@ mod ink;
 mod lattice;
 mod lines;
 mod photo;
+mod rhythm;
 mod runs;
 
 pub use lattice::{Lattice, Orientation, Point};
