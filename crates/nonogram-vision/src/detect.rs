@@ -6,6 +6,7 @@ use crate::lines::{TraceSettings, trace_lines};
 use crate::photo::darkest_channel;
 use crate::rhythm::RhythmSettings;
 use crate::runs::{Direction, close_gaps, keep_long_runs};
+use crate::structure::StructureSettings;
 
 // Detection runs on a copy 2000 pixels on its long side. Every pixel
 // setting below is tuned for that size against the fixture photos.
@@ -30,6 +31,10 @@ const CROSSING_TOLERANCE: f64 = 8.0;
 pub(crate) const RHYTHM: RhythmSettings = RhythmSettings {
     crossing_tolerance: CROSSING_TOLERANCE,
     thick_ratio: 1.6,
+};
+pub(crate) const STRUCTURE: StructureSettings = StructureSettings {
+    rhythm: RHYTHM,
+    edge_margin: 3.0,
 };
 /// Lines that cross fewer lines than this aren't grid lines.
 const MIN_CROSSINGS: usize = 5;

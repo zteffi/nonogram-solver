@@ -11,6 +11,8 @@ mod lines;
 mod photo;
 mod rhythm;
 mod runs;
+mod structure;
 
 pub use lattice::{Lattice, Orientation, Point};
 pub use photo::{ImageDecodeError, load_photo};
+pub use structure::Reason;
