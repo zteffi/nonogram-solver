@@ -13,6 +13,7 @@ mod rhythm;
 mod runs;
 mod structure;
 
+pub use detect::{DebugImages, NoPuzzleFound, detect};
 pub use lattice::{Lattice, Orientation, Point};
 pub use photo::{ImageDecodeError, load_photo};
 pub use structure::Reason;

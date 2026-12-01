@@ -1,15 +1,18 @@
-use image::{GrayImage, RgbImage};
+use image::{GrayImage, Rgb, RgbImage, imageops};
+use imageproc::drawing::draw_line_segment_mut;
 
 use crate::candidates::{Candidate, candidates};
 use crate::ink::{flatten, threshold};
-use crate::lines::{TraceSettings, trace_lines};
+use crate::lattice::{Lattice, Point};
+use crate::lines::{Line, TraceSettings, trace_lines};
 use crate::photo::darkest_channel;
 use crate::rhythm::RhythmSettings;
 use crate::runs::{Direction, close_gaps, keep_long_runs};
-use crate::structure::StructureSettings;
+use crate::structure::{Reason, StructureSettings, find_lattice};
 
-// Detection runs on a copy 2000 pixels on its long side. Every pixel
-// setting below is tuned for that size against the fixture photos.
+// Detection runs on a copy whose long side is WORKING_SIZE pixels. Every
+// pixel setting below is tuned for that size against the fixture photos.
+const WORKING_SIZE: u32 = 2000;
 /// Shadows and gray backgrounds wider than this radius flatten out.
 const FLATTEN_RADIUS: u32 = 40;
 /// Ink is darker than THRESHOLD_RATIO times the mean of this radius, about half a small cell.
@@ -41,9 +44,32 @@ const MIN_CROSSINGS: usize = 5;
 /// Candidates with fewer lines than this in either direction aren't grids.
 const MIN_LINES: usize = 6;
 
+/// No puzzle in the photo passed the structure checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("no puzzle found: {0}")]
+pub struct NoPuzzleFound(pub Reason);
+
+/// Intermediate images from each detection step, for `--debug-dir`.
+#[derive(Debug, Default)]
+pub struct DebugImages {
+    /// Each image's name, numbered in step order, and the image.
+    pub images: Vec<(String, RgbImage)>,
+}
+
+impl DebugImages {
+    /// Adds an image, numbering its name after the ones before it.
+    pub fn add(&mut self, name: &str, image: RgbImage) {
+        let number = self.images.len() + 1;
+        self.images.push((format!("{number}-{name}"), image));
+    }
+}
+
 /// What steps 1 to 3 of detection found in a working image.
 pub(crate) struct Traced {
     pub flat: GrayImage,
+    pub ink: GrayImage,
+    /// Horizontal and vertical line masks.
+    pub masks: [GrayImage; 2],
     pub candidates: Vec<Candidate>,
 }
 
@@ -60,13 +86,162 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
         .into_iter()
         .filter(|c| c.horizontal.len() >= MIN_LINES && c.vertical.len() >= MIN_LINES)
         .collect();
-    Traced { flat, candidates }
+    Traced {
+        flat,
+        ink,
+        masks,
+        candidates,
+    }
+}
+
+/// Finds the largest puzzle in an upright photo. The lattice's points are in
+/// the photo's pixels. With `debug`, adds an image for each step.
+pub fn detect(
+    photo: &RgbImage,
+    mut debug: Option<&mut DebugImages>,
+) -> Result<Lattice, NoPuzzleFound> {
+    let long_side = photo.width().max(photo.height());
+    let scale = (f64::from(WORKING_SIZE) / f64::from(long_side)).min(1.0);
+    let size = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
+    let working = imageops::resize(
+        photo,
+        size(photo.width()),
+        size(photo.height()),
+        imageops::FilterType::Triangle,
+    );
+    let traced = trace(&working);
+    // Step 4: check each candidate's structure.
+    let results: Vec<Result<Lattice, Reason>> = traced
+        .candidates
+        .iter()
+        .map(|c| find_lattice(c, &traced.flat, STRUCTURE))
+        .collect();
+
+    if let Some(debug) = debug.as_deref_mut() {
+        debug.add("flattened", gray_to_rgb(&traced.flat));
+        debug.add("ink", gray_to_rgb(&traced.ink));
+        debug.add("lines", masks_to_rgb(&traced.masks));
+        debug.add("candidates", draw_candidates(&working, &traced.candidates));
+    }
+
+    // The largest lattice wins. With none, the largest candidate's failure explains why.
+    let best = results
+        .iter()
+        .filter_map(|r| r.as_ref().ok())
+        .max_by_key(|l| l.grid_width * l.grid_height);
+    let Some(best) = best else {
+        let reason = traced
+            .candidates
+            .iter()
+            .zip(&results)
+            .max_by_key(|(c, _)| c.horizontal.len() + c.vertical.len())
+            .map_or(Reason::NoGrid, |(_, r)| {
+                *r.as_ref().expect_err("no lattice passed")
+            });
+        return Err(NoPuzzleFound(reason));
+    };
+    if let Some(debug) = debug {
+        debug.add("lattice", draw_lattice(&working, best));
+    }
+    Ok(best.scaled(1.0 / scale))
+}
+
+/// Turns a grayscale image into RGB, for debug images.
+fn gray_to_rgb(image: &GrayImage) -> RgbImage {
+    RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let v = image.get_pixel(x, y).0[0];
+        Rgb([v, v, v])
+    })
+}
+
+/// Horizontal lines in red, vertical lines in blue.
+fn masks_to_rgb([horizontal, vertical]: &[GrayImage; 2]) -> RgbImage {
+    RgbImage::from_fn(horizontal.width(), horizontal.height(), |x, y| {
+        Rgb([
+            horizontal.get_pixel(x, y).0[0],
+            0,
+            vertical.get_pixel(x, y).0[0],
+        ])
+    })
+}
+
+/// The working image, faded, to draw on.
+fn faded(working: &RgbImage) -> RgbImage {
+    let mut image = working.clone();
+    for p in image.pixels_mut() {
+        p.0 = p.0.map(|c| c / 2 + 127);
+    }
+    image
+}
+
+const PALETTE: [Rgb<u8>; 6] = [
+    Rgb([220, 30, 30]),
+    Rgb([30, 90, 230]),
+    Rgb([20, 150, 60]),
+    Rgb([200, 120, 0]),
+    Rgb([150, 40, 180]),
+    Rgb([0, 150, 160]),
+];
+
+/// Each candidate's lines in its own color.
+fn draw_candidates(working: &RgbImage, candidates: &[Candidate]) -> RgbImage {
+    let mut image = faded(working);
+    for (k, candidate) in candidates.iter().enumerate() {
+        for line in candidate.horizontal.iter().chain(&candidate.vertical) {
+            draw_curve(&mut image, line, PALETTE[k % PALETTE.len()]);
+        }
+    }
+    image
+}
+
+fn draw_curve(image: &mut RgbImage, line: &Line, color: Rgb<u8>) {
+    let mut position = line.start;
+    while position < line.end {
+        let next = (position + 4.0).min(line.end);
+        draw_segment(image, line.point_at(position), line.point_at(next), color);
+        position = next;
+    }
+}
+
+fn draw_segment(image: &mut RgbImage, a: Point, b: Point, color: Rgb<u8>) {
+    draw_line_segment_mut(
+        image,
+        (a.x as f32, a.y as f32),
+        (b.x as f32, b.y as f32),
+        color,
+    );
+}
+
+/// The grid's cells in green and the clue cells in blue.
+fn draw_lattice(working: &RgbImage, lattice: &Lattice) -> RgbImage {
+    let mut image = faded(working);
+    let (green, blue) = (Rgb([20, 160, 60]), Rgb([30, 90, 230]));
+    let mut outline = |cell: [Point; 4], color| {
+        for k in 0..4 {
+            draw_segment(&mut image, cell[k], cell[(k + 1) % 4], color);
+        }
+    };
+    for row in 0..lattice.grid_height {
+        for column in 0..lattice.grid_width {
+            outline(lattice.grid_cell(row, column), green);
+        }
+        for slot in 0..lattice.left_depth {
+            outline(lattice.row_clue_cell(row, slot), blue);
+        }
+    }
+    for column in 0..lattice.grid_width {
+        for slot in 0..lattice.top_depth {
+            outline(lattice.column_clue_cell(column, slot), blue);
+        }
+    }
+    image
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::drawing::Sketch;
+    use crate::lattice::Orientation;
 
     const PUZZLE: Sketch = Sketch::new((15, 10), (4, 3));
 
@@ -77,5 +252,60 @@ mod tests {
         // 4 + 10 + 1 horizontal lines and 3 + 15 + 1 vertical ones.
         assert_eq!(traced.candidates[0].horizontal.len(), 15);
         assert_eq!(traced.candidates[0].vertical.len(), 19);
+    }
+
+    #[test]
+    fn returns_points_in_photo_pixels() {
+        // Twice the working size, so detection runs on a half-size copy.
+        let sketch = Sketch {
+            canvas: (4000, 3200),
+            origin: (240, 200),
+            cell: 96,
+            ..PUZZLE
+        };
+        let lattice = detect(&sketch.draw(), None).unwrap();
+        assert_eq!((lattice.grid_width, lattice.grid_height), (15, 10));
+        assert_eq!(lattice.orientation, Orientation::Upright);
+        let p = lattice.point(4, 3);
+        let (x, y) = sketch.at(4, 3);
+        assert!(
+            (p.x - f64::from(x)).abs() < 4.0 && (p.y - f64::from(y)).abs() < 4.0,
+            "{p:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_blank_page() {
+        let blank = RgbImage::from_pixel(800, 600, Rgb([240, 240, 240]));
+        assert_eq!(detect(&blank, None), Err(NoPuzzleFound(Reason::NoGrid)));
+    }
+
+    #[test]
+    fn explains_why_the_largest_candidate_failed() {
+        let sketch = Sketch {
+            rhythm: false,
+            ..PUZZLE
+        };
+        assert_eq!(
+            detect(&sketch.draw(), None),
+            Err(NoPuzzleFound(Reason::NoFiveCellRhythm))
+        );
+    }
+
+    #[test]
+    fn adds_a_debug_image_for_each_step() {
+        let mut debug = DebugImages::default();
+        detect(&PUZZLE.draw(), Some(&mut debug)).unwrap();
+        let names: Vec<&str> = debug.images.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "1-flattened",
+                "2-ink",
+                "3-lines",
+                "4-candidates",
+                "5-lattice"
+            ]
+        );
     }
 }
