@@ -112,6 +112,12 @@ impl ClueReader {
 
     /// Reads one 32x32 patch. Panics if the patch has another size.
     pub fn read_cell(&self, patch: &GrayImage) -> CellReading {
+        let (tens, units) = self.probabilities(patch);
+        decode(&tens, &units)
+    }
+
+    /// The model's `tens` and `units` probabilities for one 32x32 patch.
+    pub(crate) fn probabilities(&self, patch: &GrayImage) -> (Vec<f32>, Vec<f32>) {
         assert_eq!(
             patch.dimensions(),
             (PATCH as u32, PATCH as u32),
@@ -132,7 +138,7 @@ impl ClueReader {
             .try_as_plain_ram()
             .and_then(|t| t.as_slice::<f32>())
             .expect("units is f32");
-        decode(tens, units)
+        (tens.to_vec(), units.to_vec())
     }
 
     /// Reads every patch and assembles the readings into a clues file.
@@ -199,6 +205,27 @@ mod tests {
                 confidence: 0.0
             }
         );
+    }
+
+    #[test]
+    fn probabilities_match_the_python_reference() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity");
+        let patch = image::open(format!("{dir}/patch.png")).unwrap().to_luma8();
+        let expected = std::fs::read_to_string(format!("{dir}/expected.txt")).unwrap();
+        let parse = |line: &str| -> Vec<f32> {
+            line.split_whitespace()
+                .map(|v| v.parse().unwrap())
+                .collect()
+        };
+        let mut lines = expected.lines();
+        let (want_tens, want_units) = (parse(lines.next().unwrap()), parse(lines.next().unwrap()));
+        let (tens, units) = ClueReader::new(MODEL).unwrap().probabilities(&patch);
+        for (got, want) in [(tens, want_tens), (units, want_units)] {
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(&want) {
+                assert!((g - w).abs() < 1e-4, "{g} vs {w}");
+            }
+        }
     }
 
     #[test]
