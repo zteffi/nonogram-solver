@@ -6,10 +6,12 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use nonogram_core::{ClueFile, SolveOutcome, check, solve};
+use nonogram_reader::DEFAULT_THRESHOLD;
 use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect, mosaic};
 
 mod export_crops;
 mod photo_file;
+mod read_clues;
 
 /// Exit codes, so scripts can tell failures apart. clap uses 2 for usage errors.
 const EXIT_BAD_INPUT: u8 = 1;
@@ -49,6 +51,14 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Read a photo's clues and print them as a draft clues file.
+    ReadClues {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Mark a number with `?` when the model's confidence is below this.
+        #[arg(long, default_value_t = DEFAULT_THRESHOLD)]
+        threshold: f32,
+    },
 }
 
 fn main() -> ExitCode {
@@ -58,6 +68,7 @@ fn main() -> ExitCode {
         Command::ExportCrops { photo, clues, out } => {
             export_crops::export_crops(&photo, &clues, &out)
         }
+        Command::ReadClues { photo, threshold } => read_clues::read_clues(&photo, threshold),
     }
 }
 
