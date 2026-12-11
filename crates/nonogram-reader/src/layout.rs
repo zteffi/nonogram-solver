@@ -22,30 +22,35 @@ pub struct TooManyClues {
     pub depth: usize,
 }
 
-#[test]
-fn clues_fill_the_last_cells() {
-    assert_eq!(
-        place_clues(&[2, 5], 4),
-        Ok(vec![None, None, Some(2), Some(5)])
-    );
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn a_line_without_clues_leaves_every_cell_empty() {
-    assert_eq!(place_clues(&[], 3), Ok(vec![None, None, None]));
-}
+    #[test]
+    fn clues_fill_the_last_cells() {
+        assert_eq!(
+            place_clues(&[2, 5], 4),
+            Ok(vec![None, None, Some(2), Some(5)])
+        );
+    }
 
-#[test]
-fn a_full_strip_has_no_empty_cells() {
-    assert_eq!(
-        place_clues(&[1, 2, 3], 3),
-        Ok(vec![Some(1), Some(2), Some(3)])
-    );
-}
+    #[test]
+    fn a_line_without_clues_leaves_every_cell_empty() {
+        assert_eq!(place_clues(&[], 3), Ok(vec![None, None, None]));
+    }
 
-#[test]
-fn refuses_more_clues_than_cells() {
-    let err = place_clues(&[1, 1, 1], 2).unwrap_err();
-    assert_eq!(err, TooManyClues { count: 3, depth: 2 });
-    assert_eq!(err.to_string(), "3 clues don't fit in 2 cells");
+    #[test]
+    fn a_full_strip_has_no_empty_cells() {
+        assert_eq!(
+            place_clues(&[1, 2, 3], 3),
+            Ok(vec![Some(1), Some(2), Some(3)])
+        );
+    }
+
+    #[test]
+    fn refuses_more_clues_than_cells() {
+        let err = place_clues(&[1, 1, 1], 2).unwrap_err();
+        assert_eq!(err, TooManyClues { count: 3, depth: 2 });
+        assert_eq!(err.to_string(), "3 clues don't fit in 2 cells");
+    }
 }
