@@ -15,6 +15,18 @@ pub struct CellReading {
 /// `threshold`, every number is doubtful. A line with no numbers is `0`,
 /// doubtful as index `0` when the rule above applies.
 pub fn assemble_line(cells: &[CellReading], threshold: f32) -> (Vec<u32>, Vec<usize>) {
+    // A `0` is never a printed clue in a multi-cell line: treat it as a
+    // doubtful empty cell.
+    let cells: Vec<CellReading> = cells
+        .iter()
+        .map(|cell| match cell.number {
+            Some(0) => CellReading {
+                number: None,
+                confidence: 0.0,
+            },
+            _ => *cell,
+        })
+        .collect();
     let numbers: Vec<u32> = cells.iter().filter_map(|cell| cell.number).collect();
     let count = numbers.len();
     let tail_start = cells.len() - count;
@@ -95,6 +107,13 @@ mod tests {
             number: None,
             confidence,
         }
+    }
+
+    #[test]
+    fn a_zero_reading_is_a_doubtful_empty_cell_never_a_number() {
+        let cells = [n(3, 0.99), n(0, 0.99)];
+        assert_eq!(assemble_line(&cells, 0.9), (vec![3], vec![0]));
+        assert_eq!(assemble_line(&[n(0, 0.99)], 0.9), (vec![], vec![0]));
     }
 
     #[test]

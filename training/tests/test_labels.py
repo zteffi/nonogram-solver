@@ -22,6 +22,9 @@ def test_decode_an_empty_cell():
 def test_tens_without_units_reads_as_the_digit_with_zero_confidence():
     assert decode([0, 0, 0.9, 0, 0, 0.1], [0.9] + [0.01] * 10) == (2, 0.0)
 
+def test_no_tens_with_units_zero_reads_as_an_empty_cell_with_zero_confidence():
+    assert decode([0.9, 0.1, 0, 0, 0, 0], [0.0, 0.9] + [0.01] * 9) == (None, 0.0)
+
 def test_parse_label():
     assert parse_label("-") is None
     assert parse_label("17") == 17

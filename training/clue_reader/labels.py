@@ -23,6 +23,7 @@ def decode(tens: Sequence[float], units: Sequence[float]) -> tuple[int | None, f
     """Read the number and a confidence (product of the heads' top probabilities).
 
     A tens digit with a blank units reads as that digit alone with confidence 0.0.
+    No tens with a units 0 can't be printed: it reads as an empty cell, confidence 0.0.
     """
     t = _argmax(tens)
     u = _argmax(units)
@@ -30,6 +31,8 @@ def decode(tens: Sequence[float], units: Sequence[float]) -> tuple[int | None, f
         if t == 0:
             return None, tens[t] * units[u]
         return t, 0.0
+    if t == 0 and u == 1:
+        return None, 0.0
     return t * 10 + u - 1, tens[t] * units[u]
 
 

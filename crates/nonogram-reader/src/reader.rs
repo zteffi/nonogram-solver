@@ -35,6 +35,8 @@ fn argmax(values: &[f32]) -> (usize, f32) {
 
 /// Turns the model's `tens` (6 classes) and `units` (11 classes) probabilities
 /// into a reading. Confidence is the product of the two top probabilities.
+/// Combinations that can't be printed (tens without units, or a lone units
+/// `0`) read with confidence 0.
 pub fn decode(tens: &[f32], units: &[f32]) -> CellReading {
     let (tens_class, tens_p) = argmax(tens);
     let (units_class, units_p) = argmax(units);
@@ -43,6 +45,11 @@ pub fn decode(tens: &[f32], units: &[f32]) -> CellReading {
         (0, 0) => CellReading {
             number: None,
             confidence,
+        },
+        // No tens and a units 0 can't be printed: invalid, like tens alone.
+        (0, 1) => CellReading {
+            number: None,
+            confidence: 0.0,
         },
         (tens, 0) => CellReading {
             number: Some(tens as u32),
@@ -146,6 +153,19 @@ mod tests {
             decode(&[0.0, 0.0, 0.9, 0.0, 0.0, 0.1], &units),
             CellReading {
                 number: Some(2),
+                confidence: 0.0
+            }
+        );
+    }
+
+    #[test]
+    fn none_with_units_zero_reads_as_an_empty_cell_with_zero_confidence() {
+        let mut units = [0.01; 11];
+        units[1] = 0.9;
+        assert_eq!(
+            decode(&[0.9, 0.1, 0.0, 0.0, 0.0, 0.0], &units),
+            CellReading {
+                number: None,
                 confidence: 0.0
             }
         );
