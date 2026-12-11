@@ -2,6 +2,8 @@
 
 mod assemble;
 mod layout;
+mod reader;
 
 pub use assemble::{CellReading, assemble_clues, assemble_line};
 pub use layout::{TooManyClues, place_clues};
+pub use reader::{ClueReader, DEFAULT_THRESHOLD, ModelLoadError, decode};

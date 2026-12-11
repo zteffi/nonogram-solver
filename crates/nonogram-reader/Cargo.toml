@@ -9,3 +9,7 @@ publish.workspace = true
 nonogram-core.workspace = true
 image.workspace = true
 thiserror.workspace = true
+tract-onnx.workspace = true
+
+[dev-dependencies]
+nonogram-vision.workspace = true
