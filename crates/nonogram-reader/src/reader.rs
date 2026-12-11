@@ -62,6 +62,35 @@ pub fn decode(tens: &[f32], units: &[f32]) -> CellReading {
     }
 }
 
+/// Fails unless the model takes `[1, 1, 32, 32]` and returns `[1, 6]` and `[1, 11]`.
+fn check_shapes(model: &TypedModel) -> TractResult<()> {
+    let shapes = |outlets: &[OutletId]| -> TractResult<Vec<Option<Vec<usize>>>> {
+        outlets
+            .iter()
+            .map(|&outlet| {
+                Ok(model
+                    .outlet_fact(outlet)?
+                    .shape
+                    .as_concrete()
+                    .map(<[usize]>::to_vec))
+            })
+            .collect()
+    };
+    let inputs = shapes(&model.input_outlets()?)?;
+    if inputs != [Some(vec![1, 1, PATCH, PATCH])] {
+        return Err(TractError::msg(format!(
+            "expected one input of shape [1, 1, {PATCH}, {PATCH}], found {inputs:?}"
+        )));
+    }
+    let outputs = shapes(&model.output_outlets()?)?;
+    if outputs != [Some(vec![1, 6]), Some(vec![1, 11])] {
+        return Err(TractError::msg(format!(
+            "expected two outputs of shapes [1, 6] and [1, 11], found {outputs:?}"
+        )));
+    }
+    Ok(())
+}
+
 /// Reads clue-cell patches with the bundled ONNX model.
 pub struct ClueReader {
     model: Model,
@@ -70,10 +99,11 @@ pub struct ClueReader {
 impl ClueReader {
     pub fn new(onnx: &[u8]) -> Result<ClueReader, ModelLoadError> {
         let load = || -> TractResult<Model> {
-            tract_onnx::onnx()
+            let model = tract_onnx::onnx()
                 .model_for_read(&mut Cursor::new(onnx))?
-                .into_optimized()?
-                .into_runnable()
+                .into_optimized()?;
+            check_shapes(&model)?;
+            model.into_runnable()
         };
         load()
             .map(|model| ClueReader { model })
