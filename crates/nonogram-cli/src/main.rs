@@ -6,9 +6,10 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use nonogram_core::{ClueFile, SolveOutcome, check, solve};
-use nonogram_vision::{
-    DebugImages, Lattice, Orientation, crop_clue_cells, detect, load_photo, mosaic,
-};
+use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect, mosaic};
+
+mod export_crops;
+mod photo_file;
 
 /// Exit codes, so scripts can tell failures apart. clap uses 2 for usage errors.
 const EXIT_BAD_INPUT: u8 = 1;
@@ -38,28 +39,32 @@ enum Command {
         #[arg(long)]
         debug_dir: Option<PathBuf>,
     },
+    /// Save labeled clue-cell crops from a photo and its checked clues file, for training.
+    ExportCrops {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Path to the clues file for that photo, with no `?` marks left.
+        clues: PathBuf,
+        /// Directory to write the crops into, in a folder named after the photo.
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::SolveClues { path } => solve_clues(&path),
         Command::Detect { photo, debug_dir } => detect_puzzle(&photo, debug_dir.as_deref()),
+        Command::ExportCrops { photo, clues, out } => {
+            export_crops::export_crops(&photo, &clues, &out)
+        }
     }
 }
 
 fn detect_puzzle(path: &Path, debug_dir: Option<&Path>) -> ExitCode {
-    let photo = match fs::read(path) {
-        Ok(bytes) => match load_photo(&bytes) {
-            Ok(photo) => photo,
-            Err(err) => {
-                eprintln!("error: {}: {err}", path.display());
-                return ExitCode::from(EXIT_BAD_INPUT);
-            }
-        },
-        Err(err) => {
-            eprintln!("error: can't read {}: {err}", path.display());
-            return ExitCode::from(EXIT_BAD_INPUT);
-        }
+    let photo = match photo_file::load(path) {
+        Ok(photo) => photo,
+        Err(code) => return code,
     };
     let mut debug = debug_dir.map(|_| DebugImages::default());
     let result = detect(&photo, debug.as_mut());

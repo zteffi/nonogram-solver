@@ -476,7 +476,9 @@ name = "nonogram-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "image",
  "nonogram-core",
+ "nonogram-reader",
  "nonogram-vision",
 ]
 

@@ -1,3 +1,4 @@
 /target
 # The original photos carry GPS data in their EXIF. Plan 2 commits stripped copies under fixtures/.
 /samples/
+/dataset/
