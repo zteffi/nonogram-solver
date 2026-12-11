@@ -84,6 +84,12 @@ fn try_export(photo_path: &Path, clues_path: &Path, out: &Path) -> Result<(), Ex
         .file_stem()
         .map_or_else(|| "photo".into(), |s| s.to_string_lossy().into_owned());
     let folder = out.join(stem);
+    if folder.exists() && !folder.join("labels.csv").exists() {
+        return Err(bad_input(format!(
+            "{} exists and isn't an export-crops folder; move it or choose another --out",
+            folder.display()
+        )));
+    }
     write_crops(&folder, &crops)
         .map_err(|err| bad_input(format!("can't write to {}: {err}", folder.display())))?;
     let numbers = crops.iter().filter(|c| c.label.is_some()).count();

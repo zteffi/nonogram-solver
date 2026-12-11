@@ -136,3 +136,27 @@ fn refuses_unchecked_clues() {
         stderr(&output)
     );
 }
+
+#[test]
+fn refuses_to_overwrite_a_folder_that_is_not_an_export() {
+    let out = fresh_dir("export-keep");
+    let folder = out.join("magazine-puzzle-09");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("keep.txt"), "mine").unwrap();
+    let output = run(&[
+        &photo("magazine-puzzle-09"),
+        &clues("magazine-puzzle-09"),
+        "--out",
+        path_str(&out),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains(&format!(
+            "error: {} exists and isn't an export-crops folder; move it or choose another --out",
+            folder.display()
+        )),
+        "{}",
+        stderr(&output)
+    );
+    assert!(folder.join("keep.txt").exists());
+}

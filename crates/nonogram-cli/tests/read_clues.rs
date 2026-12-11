@@ -40,3 +40,11 @@ fn a_higher_threshold_marks_more_numbers_doubtful() {
     let (low, high) = (doubtful("0.0"), doubtful("1.0"));
     assert!(high > 0 && high >= low, "{low} at 0.0, {high} at 1.0");
 }
+
+#[test]
+fn a_threshold_outside_zero_to_one_is_a_usage_error() {
+    for threshold in ["NaN", "1.5", "-0.1"] {
+        let output = run(&[&photo("magazine-puzzle-31"), "--threshold", threshold]);
+        assert_eq!(output.status.code(), Some(2), "{threshold}");
+    }
+}

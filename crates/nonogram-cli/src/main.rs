@@ -19,6 +19,16 @@ const EXIT_CHECK_FAILED: u8 = 3;
 const EXIT_NO_SOLUTION: u8 = 4;
 const EXIT_MULTIPLE: u8 = 5;
 
+/// A confidence threshold: a finite number from 0 to 1.
+fn parse_threshold(text: &str) -> Result<f32, String> {
+    let value: f32 = text.parse().map_err(|err| format!("{err}"))?;
+    if value.is_finite() && (0.0..=1.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err("must be a number from 0 to 1".into())
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "nonogram", version, about = "Solve nonograms from photos")]
 struct Cli {
@@ -56,7 +66,7 @@ enum Command {
         /// Path to the photo, a JPEG or PNG.
         photo: PathBuf,
         /// Mark a number with `?` when the model's confidence is below this.
-        #[arg(long, default_value_t = DEFAULT_THRESHOLD)]
+        #[arg(long, default_value_t = DEFAULT_THRESHOLD, value_parser = parse_threshold)]
         threshold: f32,
     },
 }
