@@ -38,7 +38,7 @@ There are six photos in `samples/`, taken in 2018–2026 on Samsung, Fairphone a
 |---|---|
 | `nonogram-core` | `Clues`, `Solution`, the clues file format, clue checks, and the `nonogrid` wrapper |
 | `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); draws the overlay |
-| `nonogram-reader` | Clue-cell crop → number and confidence score. Receives the model as bytes |
+| `nonogram-reader` | Clue-cell crop → number and confidence score. `ClueReader::new(onnx)` receives the model as bytes. `read_cell` reads one patch and `read_clues(columns, rows, threshold)` reads a whole lattice into a `ClueFile`. `decode`, `assemble_line`, `assemble_clues` and `place_clues` are the steps in between, and `DEFAULT_THRESHOLD` is the shipped threshold |
 | `nonogram` | Facade: `solve_photo(bytes, clue_override) -> Report` and `render_overlay(photo, report) -> Image` |
 | `nonogram-cli` | The `nonogram` binary |
 
@@ -59,7 +59,7 @@ The facade API uses only types an FFI layer can carry: byte buffers, plain struc
 Detection runs on a copy scaled to about 2000 px on the long side. The crops come from the full-resolution photo.
 
 1. **Normalize.** Convert to grayscale using the darkest color channel, so red ink becomes as dark as black ink. Divide by a heavily blurred copy to flatten shadows and gray backgrounds. Apply an adaptive threshold.
-2. **Keep only lines.** Close gaps of up to 3 pixels along each direction, then keep only runs of ink at least 24 pixels long. Digits and text drop out. So do most dotted and faint clue-strip lines, which the later steps don't need.
+2. **Keep only lines.** Close gaps of up to 3 pixels along each direction, then keep only runs of ink at least 24 pixels long. Digits and text drop out. So do most dotted and faint clue-strip lines, which the later steps don't need as traced lines. Step 5 reads that printed ink from the flattened image.
 3. **Trace each line as a curve.** Fit every line with a cubic curve, joining pieces that line up. Lines that cross, directly or through other lines, form one candidate.
 4. **Check the structure.** Accept a candidate only if:
    - none of its lines runs into the photo's edge;
@@ -68,7 +68,7 @@ Detection runs on a copy scaled to about 2000 px on the long side. The crops com
    - no line crosses the corner block where the strips meet.
 
    The strips' sides set the orientation. When several candidates pass, the largest grid wins.
-5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. Strip lines are spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. The strip's depth is where its printed lines and digits repeat best: once per clue cell. This handles page curvature without a global dewarp.
+5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. The strip's depth is its width divided by the spacing at which its printed lines and digits repeat best: once per clue cell. When a strip shows no clear repeat, the depth falls back to its width rounded to whole grid cells. Strip lines are then spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. This handles page curvature without a global dewarp.
 6. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. The lattice is numbered in the puzzle's own orientation, so the patches come out upright.
 
 If no candidate passes, detection returns `NoPuzzleFound` with the largest candidate's reason: `NoGrid`, `CutOffAtEdge`, `NoFiveCellRhythm`, `NoClueStrips` or `CornerNotEmpty`. With `--debug-dir`, each step writes its intermediate image.
@@ -84,7 +84,7 @@ A finger that hides the middle of a thick line can split it into pieces too shor
 
   An empty cell is (none, blank). A number is `tens × 10 + units`. Rare numbers such as 17 or 24 share their digits with common ones, so they need fewer training examples of their own than a single "whole number" head would.
 - **Model file contract:** the ONNX model takes one patch, `patch`, a float32 tensor of shape `[1, 1, 32, 32]` holding each pixel's value divided by 255. It returns probabilities, not logits: `tens` of shape `[1, 6]` (class 0 is none, class `k` is digit `k`) and `units` of shape `[1, 11]` (class 0 is blank, class `k + 1` is digit `k`).
-- **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. Numbers below a threshold (default 0.9, tuned in Plan 3) are marked doubtful.
+- **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. Numbers below a threshold are marked doubtful. The default is 0.99, tuned in Plan 3 (see `training/reports/accuracy.md`). On held-out photos the reader gets 1,636 of 1,651 numbers right (99.1%) over 8 photos. The weakest is `gray-booklet-puzzle-18` at 387 of 400 (96.75%), whose font no other photo has. At 0.99, 14 of the 15 misreads get a `?`. The other has confidence 0.999.
 - **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned, so a line's numbers fill the strip's last cells without gaps. When they don't, or when any empty cell's own confidence is below the threshold, every number in the line is marked doubtful. A line with no numbers then becomes `0?`.
 
 **Training data is thin.** The six fixture photos hold 1,325 clue numbers, but only 45 have two digits: tens digit `2` appears 3 times and units digit `0` about 12 times. The gray-booklet font appears in a single photo. Two measures address this:
@@ -160,6 +160,7 @@ Split training and validation data by photo, never by crop, so crops from one ph
 - **Synthetic puzzles:** drawn lattices test each detection step and each rejection reason without photos.
 - **End to end:** photo → `Unique` solution equal to the fixture's solution.
 - **Reader accuracy:** a script reports accuracy per number on held-out photos.
+- **Fixture-photo reader test:** `crates/nonogram-reader/tests/fixture_photos.rs` runs the committed model on every fixture photo. It must read at least 98% of lines exactly.
 
 ## Privacy
 
