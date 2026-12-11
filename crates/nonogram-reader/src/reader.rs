@@ -76,13 +76,13 @@ fn check_shapes(model: &TypedModel) -> TractResult<()> {
             })
             .collect()
     };
-    let inputs = shapes(&model.input_outlets()?)?;
+    let inputs = shapes(model.input_outlets()?)?;
     if inputs != [Some(vec![1, 1, PATCH, PATCH])] {
         return Err(TractError::msg(format!(
             "expected one input of shape [1, 1, {PATCH}, {PATCH}], found {inputs:?}"
         )));
     }
-    let outputs = shapes(&model.output_outlets()?)?;
+    let outputs = shapes(model.output_outlets()?)?;
     if outputs != [Some(vec![1, 6]), Some(vec![1, 11])] {
         return Err(TractError::msg(format!(
             "expected two outputs of shapes [1, 6] and [1, 11], found {outputs:?}"
