@@ -75,16 +75,22 @@ If no candidate passes, detection returns `NoPuzzleFound` with the largest candi
 
 A finger that hides the middle of a thick line can split it into pieces too short to border a block, and detection then fails with `NoFiveCellRhythm`. Thin lines hidden the same way are interpolated.
 
-## Reading clues (`nonogram-reader`) *(not yet reviewed)*
+## Reading clues (`nonogram-reader`)
 
 - **Input:** one clue-cell patch, empty cells included. The reader decides which cells are empty.
 - **Model:** a small CNN, under 300 KB, with two output heads:
   - `tens`: none or 1–5;
   - `units`: blank or 0–9.
 
-  An empty cell is (none, blank). A number is `tens × 10 + units`. Rare numbers such as 17 or 24 share their digits with common ones, so they need no training examples of their own, which a single "whole number" head would.
-- **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid and gets confidence 0. Numbers below a threshold (default 0.9, tuned in Plan 3) are marked doubtful.
-- **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned. An empty cell between two numbers marks the line as doubtful.
+  An empty cell is (none, blank). A number is `tens × 10 + units`. Rare numbers such as 17 or 24 share their digits with common ones, so they need fewer training examples of their own than a single "whole number" head would.
+- **Model file contract:** the ONNX model takes one patch, `patch`, a float32 tensor of shape `[1, 1, 32, 32]` holding each pixel's value divided by 255. It returns probabilities, not logits: `tens` of shape `[1, 6]` (class 0 is none, class `k` is digit `k`) and `units` of shape `[1, 11]` (class 0 is blank, class `k + 1` is digit `k`).
+- **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. Numbers below a threshold (default 0.9, tuned in Plan 3) are marked doubtful.
+- **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned, so a line's numbers fill the strip's last cells without gaps. When they don't, or when any empty cell's own confidence is below the threshold, every number in the line is marked doubtful. A line with no numbers then becomes `0?`.
+
+**Training data is thin.** The six fixture photos hold 1,325 clue numbers, but only 45 have two digits: tens digit `2` appears 3 times and units digit `0` about 12 times. The gray-booklet font appears in a single photo. Two measures address this:
+
+- **Synthesis:** training cuts digit glyphs out of real crops, from single-digit numbers and by splitting two-digit numbers at their narrowest ink column. It pairs them on empty cells from the same photo into new two-digit patches for every number from 10 to 45. Random shifts, scaling, rotation, blur, contrast changes and noise augment every patch, real or synthetic.
+- **More photos:** after the pipeline works, you photograph more puzzles, especially ones with many two-digit clues and more gray-booklet pages, then retrain.
 
 ## Checks and solving (`nonogram-core`)
 
@@ -120,9 +126,11 @@ columns
 1. Someone types the clue files for the first 2–3 photos.
 2. `nonogram export-crops photo.jpg clues.txt --out dataset/` matches the detected cells to the typed clues and saves labeled crops.
 3. Train the first model.
-4. For each new photo, `nonogram solve photo.jpg` writes a draft clues file with doubtful numbers marked. Correct it and feed it back into step 2.
+4. For each new photo, `nonogram read-clues photo.jpg` prints a draft clues file with doubtful numbers marked. Correct it, check that `nonogram solve-clues` finds exactly one solution, and feed it back into step 2. From Plan 4 on, `nonogram solve` writes the same draft.
 
-*(Not yet reviewed:)* the dataset is one folder per photo, with a `labels.csv` of `path,label` rows. Split training and validation data by photo, never by crop, so crops from one photo don't leak into the validation set.
+The dataset lives in the git-ignored `dataset/` folder, one subfolder per photo. Each holds the photo's 32×32 PNG patches and a `labels.csv` of `path,label` rows, where `label` is the number or `-` for an empty cell. `export-crops` refuses a clues file that still has `?` marks, since its labels aren't checked yet.
+
+Split training and validation data by photo, never by crop, so crops from one photo don't leak into the validation set. The accuracy report holds out each photo in turn: it trains once per photo on the other photos, synthetic pairs included, and reads the held-out photo. The shipped model is then trained on every photo.
 
 ## Error handling and the report
 
@@ -161,7 +169,7 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 
 1. **Plan 1, core and solver:** the workspace, `nonogram-core`, and `nonogram solve-clues`. Planned in `docs/superpowers/plans/2026-11-16-plan-1-core-and-solver.md`.
 2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
-3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline, the ONNX export, `nonogram-reader` on `tract`, and an accuracy report.
+3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline with synthetic two-digit patches, the ONNX export, `nonogram-reader` on `tract`, `nonogram read-clues`, and a leave-one-photo-out accuracy report. Planned in `docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md`.
 4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`.
 5. **After v1:** BoltFFI bindings and the Android app.
 
