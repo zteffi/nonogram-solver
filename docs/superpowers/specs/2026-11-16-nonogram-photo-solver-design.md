@@ -8,11 +8,11 @@ Take a phone photo of a printed single-color nonogram, read its clues, solve it,
 
 ## What the sample photos show
 
-There are six photos in `samples/`, taken in 2018–2026 on Samsung, Fairphone and Pixel phones. `fixtures/photos/` holds GPS-stripped copies, named after the complete puzzle each one shows.
+There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphone and Pixel phones. `fixtures/photos/` holds GPS-stripped copies of eight, named after the complete puzzle each one shows. Detection doesn't yet find the other three: one is tilted about 10°, and two show two puzzles per page.
 
 - **Layouts:** There are three:
   - the *Maľované krížovky* magazine: two puzzles per page, a round number badge, dotted clue lines and condensed bold digits, sometimes printed in red ink;
-  - a booklet with a V-shaped page header and a large italic puzzle number: one puzzle per page and regular sans-serif digits;
+  - a booklet with a V-shaped page header and a large italic puzzle number: usually one puzzle per page, though some pages hold two, and regular sans-serif digits. Some pages print clue cells narrower than grid cells, 0.84–0.88 of the grid pitch in puzzles 31 and 32;
   - a gray-framed booklet: very large grids, a gray clue background, and some puzzles printed rotated 90°.
 - **Grid sizes:** from 30×15 to 30×45, 15 to 45 cells per side, not always square. A thick line marks every 5th cell. The clue strips are 3 to 11 cells deep.
 - **Clue cells:** each clue number sits in its own cell of the clue lattice and has one or two digits. The largest seen is 24.
@@ -87,7 +87,7 @@ A finger that hides the middle of a thick line can split it into pieces too shor
 - **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. Numbers below a threshold are marked doubtful. The default is 0.99, tuned in Plan 3 (see `training/reports/accuracy.md`). On held-out photos the reader gets 1,636 of 1,651 numbers right (99.1%) over 8 photos. The weakest is `gray-booklet-puzzle-18` at 387 of 400 (96.75%), whose font no other photo has. At 0.99, 14 of the 15 misreads get a `?`. The other has confidence 0.999.
 - **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned, so a line's numbers fill the strip's last cells without gaps. When they don't, or when any empty cell's own confidence is below the threshold, every number in the line is marked doubtful. A line with no numbers then becomes `0?`.
 
-**Training data is thin.** The six fixture photos hold 1,325 clue numbers, but only 45 have two digits: tens digit `2` appears 3 times and units digit `0` about 12 times. The gray-booklet font appears in a single photo. Two measures address this:
+**Training data is thin.** The eight fixture photos hold 1,651 clue numbers, but only 71 have two digits: tens digit `2` appears 3 times and units digit `0` 17 times. The gray-booklet font appears in a single photo. Two measures address this:
 
 - **Synthesis:** training cuts digit glyphs out of real crops, from single-digit numbers and by splitting two-digit numbers at their narrowest ink column. It pairs them on empty cells from the same photo into new two-digit patches for every number from 10 to 45. Random shifts, scaling, rotation, blur, contrast changes and noise augment every patch, real or synthetic.
 - **More photos:** after the pipeline works, you photograph more puzzles, especially ones with many two-digit clues and more gray-booklet pages, then retrain.
@@ -176,6 +176,6 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 
 ## Open questions
 
-- Does this publisher print `0` for an empty line, or leave the strip blank? None of the six sample puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
+- Does this publisher print `0` for an empty line, or leave the strip blank? None of the eight fixture puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
 
 **Resolved in Plan 2:** 32×32 patches are big enough. The smallest clue cells, in the 30×45 gray-booklet puzzle, measure about 40×39 pixels in the photo, and two-digit clues stay legible after the warp.
