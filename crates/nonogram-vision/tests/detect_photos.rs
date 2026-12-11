@@ -44,6 +44,16 @@ fn booklet_puzzle_14() {
 }
 
 #[test]
+fn booklet_puzzle_31() {
+    check("booklet-puzzle-31", (20, 30, 8, 6));
+}
+
+#[test]
+fn booklet_puzzle_32() {
+    check("booklet-puzzle-32", (25, 35, 4, 4));
+}
+
+#[test]
 fn magazine_puzzle_09() {
     check("magazine-puzzle-09", (30, 20, 4, 5));
 }

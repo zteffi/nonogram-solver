@@ -53,6 +53,8 @@ fn solves_every_sample_puzzle() {
         "booklet-puzzle-01",
         "booklet-puzzle-05",
         "booklet-puzzle-14",
+        "booklet-puzzle-31",
+        "booklet-puzzle-32",
         "gray-booklet-puzzle-18",
         "magazine-puzzle-09",
         "magazine-puzzle-31",

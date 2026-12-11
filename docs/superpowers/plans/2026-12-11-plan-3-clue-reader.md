@@ -47,10 +47,12 @@
 | `booklet-puzzle-01` | 220 | 143 | 1 |
 | `booklet-puzzle-05` | 410 | 272 | 8 |
 | `booklet-puzzle-14` | 450 | 297 | 10 |
+| `booklet-puzzle-31` | 340 | 179 | 4 |
+| `booklet-puzzle-32` | 240 | 147 | 22 |
 | `gray-booklet-puzzle-18` | 645 | 400 | 12 |
 | `magazine-puzzle-09` | 220 | 107 | 7 |
 | `magazine-puzzle-31` | 165 | 106 | 7 |
-| **Total** | **2,110** | **1,325** | **45** |
+| **Total** | **2,690** | **1,651** | **71** |
 
 The `clue-cells.png` debug image from `nonogram detect --debug-dir` shows each patch keeps the cell's border lines at its edges. In the magazine layout, two-digit numbers are condensed to fit one cell. Row clues are right-aligned and column clues bottom-aligned, as the spec says.
 
@@ -243,6 +245,50 @@ git add crates/nonogram-reader
 git commit -m "feat(reader): assemble cell readings into clues"
 ```
 
+### Task 2b: Fixtures for booklet puzzles 31 and 32
+
+Added on 2026-12-11, after the plan was written: two new photos in `samples/` show booklet puzzles that detection finds. Puzzle 32 has many two-digit column clues, which the training data lacks. Both print row-clue cells narrower than grid cells; the detection fix committed before this task counts them correctly.
+
+**Files:**
+- Create: `fixtures/photos/booklet-puzzle-31.jpg`, `fixtures/photos/booklet-puzzle-32.jpg`, `fixtures/clues/booklet-puzzle-31.txt`, `fixtures/clues/booklet-puzzle-31.solution.txt`, `fixtures/clues/booklet-puzzle-32.txt`, `fixtures/clues/booklet-puzzle-32.solution.txt`
+- Modify: `crates/nonogram-vision/tests/detect_photos.rs`, `crates/nonogram-cli/tests/solve_clues.rs`, this plan's "What the data looks like" table
+
+| Source | Fixture | Detected grid | Clue cells above / left |
+|---|---|---|---|
+| `samples/PXL_20261211_144508722.MP.jpg` | `booklet-puzzle-31` | 20×30 | 8 / 6 |
+| `samples/PXL_20261211_144503174.MP.jpg` | `booklet-puzzle-32` | 25×35 | 4 / 4 |
+
+- [ ] **Step 1: Copy the photos and strip GPS**
+
+Copy each source to its fixture path, then run `exiftool -gps:all= -overwrite_original fixtures/photos/booklet-puzzle-3{1,2}.jpg`. Check with `exiftool -s -GPSPosition -Orientation` that GPS is gone and the orientation tag stays.
+
+- [ ] **Step 2: Add the detection golden tests**
+
+In `detect_photos.rs`, add `booklet_puzzle_31` with `check("booklet-puzzle-31", (20, 30, 8, 6))` and `booklet_puzzle_32` with `check("booklet-puzzle-32", (25, 35, 4, 4))`. Run `cargo test -p nonogram-vision --test detect_photos`; all pass.
+
+- [ ] **Step 3: Transcribe the clues**
+
+Run `cargo run --release -p nonogram-cli -- detect PHOTO --debug-dir DIR` and read the clues from `DIR/6-clue-cells.png`. That mosaic shows the patches exactly as `export-crops` will label them. Zoom into it in pieces (for example with `magick … -crop … -resize 300%`) rather than reading the whole mosaic at once. Check doubtful digits against the photo itself. Write each clues file in the format of `fixtures/clues/booklet-puzzle-14.txt`, with the same header comment naming the puzzle, its size and the fixture photo. Rows top to bottom, each left to right; columns left to right, each top to bottom.
+
+- [ ] **Step 4: Prove each transcription**
+
+Run `cargo run --release -p nonogram-cli -- solve-clues fixtures/clues/booklet-puzzle-3N.txt`. Exit 0 with one grid proves the transcription. Exit 3 names the line whose totals are off; exits 4 and 5 mean a misread digit somewhere. Re-check the cells and repeat until it exits 0, then save its output as `booklet-puzzle-3N.solution.txt`. Never edit a clue to make it solve without seeing that digit in the photo.
+
+- [ ] **Step 5: Add both puzzles to `solves_every_sample_puzzle`**
+
+In `crates/nonogram-cli/tests/solve_clues.rs`, add `"booklet-puzzle-31"` and `"booklet-puzzle-32"` to the list. Run `cargo test -p nonogram-cli --test solve_clues`; all pass.
+
+- [ ] **Step 6: Update the data table**
+
+Add a row for each puzzle to "What the data looks like" in this plan, with its clue cells (`width × top + height × left`), numbers and two-digit numbers, and update the total.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add fixtures crates/nonogram-vision/tests/detect_photos.rs crates/nonogram-cli/tests/solve_clues.rs docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md
+git commit -m "test: add booklet puzzles 31 and 32 as fixtures"
+```
+
 ### Task 3: `nonogram export-crops` and the dataset
 
 **Files:**
@@ -367,7 +413,7 @@ Append `/dataset/` to `.gitignore`.
 - [ ] **Step 6: Export the fixtures**
 
 Run: `training/export-fixtures.sh`
-Expected: six `wrote … crops` lines with the cell and number counts from "What the data looks like", for example `wrote 645 crops (400 numbers) to dataset/gray-booklet-puzzle-18`.
+Expected: one `wrote … crops` line per fixture photo, eight in all, with the cell and number counts from "What the data looks like", for example `wrote 645 crops (400 numbers) to dataset/gray-booklet-puzzle-18`.
 
 - [ ] **Step 7: Look at a few patches**
 
@@ -791,7 +837,7 @@ Expected: 19 passed.
 - [ ] **Step 5: Run the leave-one-photo-out report**
 
 Run: `cd training && uv run python -m clue_reader.evaluate --dataset ../dataset --report reports/accuracy.md`
-Expected: six folds, then the report. Read it. If any photo reads fewer than 90% of its numbers correctly, stop and report the per-photo and per-number tables to the human before you go on. Don't tune the model to raise the numbers in this task.
+Expected: one fold per fixture photo, then the report. Read it. If any photo reads fewer than 90% of its numbers correctly, stop and report the per-photo and per-number tables to the human before you go on. Don't tune the model to raise the numbers in this task.
 
 - [ ] **Step 6: Train and export the shipped model**
 
@@ -874,7 +920,7 @@ fn refuses_a_patch_of_the_wrong_size() {
 
 - [ ] **Step 2: Write the failing fixture test in `tests/fixture_photos.rs`**
 
-Add `nonogram-vision` as a dev-dependency. For each of the six fixture photos: load it, `detect`, `crop_clue_cells`, then `read_clues` with `DEFAULT_THRESHOLD`. Compare the read clues with `fixtures/clues/<name>.txt` line by line, rows and columns together. Print every line that differs, then assert that at least 98% of the photo's lines match exactly. The model trained on these photos, so this test checks that the Rust side feeds it the same pixels Python did. A mistake in scaling, axis order or class order drops it far below 98%.
+Add `nonogram-vision` as a dev-dependency. For each of the eight fixture photos: load it, `detect`, `crop_clue_cells`, then `read_clues` with `DEFAULT_THRESHOLD`. Compare the read clues with `fixtures/clues/<name>.txt` line by line, rows and columns together. Print every line that differs, then assert that at least 98% of the photo's lines match exactly. The model trained on these photos, so this test checks that the Rust side feeds it the same pixels Python did. A mistake in scaling, axis order or class order drops it far below 98%.
 
 ```rust
 #[test]
