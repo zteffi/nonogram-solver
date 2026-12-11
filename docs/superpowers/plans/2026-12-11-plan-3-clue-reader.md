@@ -60,7 +60,7 @@ The `clue-cells.png` debug image from `nonogram detect --debug-dir` shows each p
 
 | Path | Responsibility |
 |---|---|
-| `crates/nonogram-reader/src/lib.rs` | Public API, `DEFAULT_THRESHOLD` |
+| `crates/nonogram-reader/src/lib.rs` | Public API |
 | `crates/nonogram-reader/src/layout.rs` | `place_clues`: which strip cell holds which clue |
 | `crates/nonogram-reader/src/assemble.rs` | `CellReading`, `assemble_line`, `assemble_clues`: cell readings → `ClueFile` with `?` marks |
 | `crates/nonogram-reader/src/reader.rs` | `ClueReader` on `tract`, `decode` of the two heads |
@@ -1067,11 +1067,11 @@ cd training
 uv run python -m clue_reader.evaluate --dataset ../dataset --report reports/accuracy.md
 uv run python -m clue_reader.train --dataset ../dataset --out ../models/clue-reader.onnx
 ```
-If the report recommends a new threshold, update `DEFAULT_THRESHOLD`. Then run `cargo test --workspace`.
+If the report recommends a new threshold, update `DEFAULT_THRESHOLD` in `crates/nonogram-reader/src/reader.rs`. Then run `cargo test --workspace`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add fixtures models training/reports crates/nonogram-reader/src/lib.rs
+git add fixtures models training/reports crates/nonogram-reader/src/reader.rs
 git commit -m "feat(training): retrain the clue reader on more photos"
 ```

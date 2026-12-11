@@ -13,10 +13,10 @@ import torch
 from clue_reader.dataset import Sample, load_dataset
 from clue_reader.labels import decode
 from clue_reader.model import ClueNet
-from clue_reader.train import train
+from clue_reader.train import BATCH_SIZE, DEFAULT_EPOCHS, LEARNING_RATE, SYNTH_PER_NUMBER, train
 
 THRESHOLDS = (0.5, 0.7, 0.8, 0.9, 0.95, 0.99)
-EPOCHS = 50
+EPOCHS = DEFAULT_EPOCHS
 SEED = 0
 
 
@@ -75,8 +75,8 @@ def write_report(readings: list[Reading], path: Path) -> None:
         "",
         f"Date: {date.today().isoformat()}",
         "",
-        f"Training settings: {EPOCHS} epochs, seed {SEED}, batch size 64, Adam lr 1e-3, "
-        "20 synthesized two-digit patches per number per epoch, augmentation as in `train.py`.",
+        f"Training settings: {EPOCHS} epochs, seed {SEED}, batch size {BATCH_SIZE}, Adam lr {LEARNING_RATE:g}, "
+        f"{SYNTH_PER_NUMBER} synthesized two-digit patches per number per epoch, augmentation as in `train.py`.",
         "",
         "Folds: leave-one-photo-out. Each fixture photo is held out in turn; a fresh model is "
         "trained (glyph bank included) on the other photos only and read on the held-out photo. "

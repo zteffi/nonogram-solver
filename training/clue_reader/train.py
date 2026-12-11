@@ -16,6 +16,8 @@ from clue_reader.synth import build_bank, synthesize
 
 BATCH_SIZE = 64
 SYNTH_PER_NUMBER = 20
+LEARNING_RATE = 1e-3
+DEFAULT_EPOCHS = 50
 
 _AUGMENT = v2.Compose(
     [
@@ -43,7 +45,7 @@ def _tensors(samples: list[Sample]) -> tuple[torch.Tensor, torch.Tensor, torch.T
 def train(
     samples: list[Sample],
     *,
-    epochs: int = 50,
+    epochs: int = DEFAULT_EPOCHS,
     seed: int = 0,
     log=lambda epoch, loss: None,
 ) -> ClueNet:
@@ -53,7 +55,7 @@ def train(
     rng = np.random.default_rng(seed)
     bank = build_bank(samples)
     model = ClueNet()
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
     loss_fn = nn.CrossEntropyLoss()
     for epoch in range(1, epochs + 1):
         model.train()
@@ -102,7 +104,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     samples = load_dataset(args.dataset)
