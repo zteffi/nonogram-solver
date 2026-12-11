@@ -489,6 +489,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nonogram-reader"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "nonogram-core",
+ "thiserror",
+]
+
+[[package]]
 name = "nonogram-vision"
 version = "0.1.0"
 dependencies = [
