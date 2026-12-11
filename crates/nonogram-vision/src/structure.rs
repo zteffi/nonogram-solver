@@ -82,7 +82,7 @@ pub fn find_lattice(
     grids.sort_by_key(|g| std::cmp::Reverse(g.rows.total() * g.columns.total()));
     let mut first_failure = None;
     for grid in &grids {
-        match build(candidate, grid) {
+        match build(candidate, grid, flat) {
             Ok(lattice) => return Ok(lattice),
             Err(reason) => {
                 first_failure.get_or_insert(reason);
@@ -176,10 +176,10 @@ fn midpoint(line: &Line) -> Point {
 }
 
 /// Checks the clue strips and the empty corner, then fills in every crossing.
-fn build(candidate: &Candidate, grid: &Grid) -> Result<Lattice, Reason> {
-    // How far the grid's lines run past each border, in cells, and the curve
-    // through their ends: the strip's outer edge.
-    let mut depth = [0usize; 4];
+fn build(candidate: &Candidate, grid: &Grid, flat: &GrayImage) -> Result<Lattice, Reason> {
+    // How far the grid's lines run past each border, in grid cells, and the
+    // curve through their ends: the strip's outer edge.
+    let mut width = [0.0f64; 4];
     let mut edge: [Option<Curve>; 4] = [None, None, None, None];
     for (s, &side) in SIDES.iter().enumerate() {
         let ends: Vec<(Point, f64)> = ends_toward(candidate, side)
@@ -192,11 +192,11 @@ fn build(candidate: &Candidate, grid: &Grid) -> Result<Lattice, Reason> {
             return Err(Reason::NoClueStrips);
         }
         if beyond >= 0.75 {
-            depth[s] = beyond.round() as usize;
-            edge[s] = Some(strip_edge(grid, side, depth[s], &ends));
+            width[s] = beyond;
+            edge[s] = Some(strip_edge(grid, side, beyond, &ends));
         }
     }
-    let [top, bottom, left, right] = depth.map(|d| d > 0);
+    let [top, bottom, left, right] = width.map(|w| w > 0.0);
     let orientation = match (top, bottom, left, right) {
         (true, false, true, false) => Orientation::Upright,
         (true, false, false, true) => Orientation::Clockwise90,
@@ -220,7 +220,7 @@ fn build(candidate: &Candidate, grid: &Grid) -> Result<Lattice, Reason> {
     // Lines inside one strip must stop at the grid's edge, not run on into
     // the corner beside the other strip.
     let strips: Vec<(usize, Side)> = (0..4)
-        .filter(|&s| depth[s] > 0)
+        .filter(|&s| width[s] > 0.0)
         .map(|s| (s, SIDES[s]))
         .collect();
     for &(s, side) in &strips {
@@ -231,11 +231,19 @@ fn build(candidate: &Candidate, grid: &Grid) -> Result<Lattice, Reason> {
             .expect("two strips");
         for (line, end) in ends_toward(candidate, other) {
             let into = grid.beyond(side, midpoint(line));
-            let inside_strip = into > 0.5 && into < depth[s] as f64 - 0.5;
+            let inside_strip = into > 0.5 && into < width[s] - 0.5;
             if inside_strip && grid.beyond(other, end) > 0.5 {
                 return Err(Reason::CornerNotEmpty);
             }
         }
+    }
+
+    // Clue cells can be narrower than grid cells, so count them in the strip itself.
+    let mut depth = [0usize; 4];
+    for &(s, side) in &strips {
+        let edge = edge[s].as_ref().expect("a strip has an edge");
+        depth[s] =
+            strip_cells(grid, side, edge, width[s], flat).unwrap_or(width[s].round() as usize);
     }
 
     let rows = Ruler::new(grid.rows, (depth[0], &edge[0]), (depth[1], &edge[1]));
@@ -270,19 +278,20 @@ fn build(candidate: &Candidate, grid: &Grid) -> Result<Lattice, Reason> {
 
 /// The curve along a strip's outer edge, through the ends of the lines
 /// that reach it. With too few ends, it steps out from the grid's border.
-fn strip_edge(grid: &Grid, side: Side, depth: usize, ends: &[(Point, f64)]) -> Curve {
+/// `width` is the strip's median width in grid cells.
+fn strip_edge(grid: &Grid, side: Side, width: f64, ends: &[(Point, f64)]) -> Curve {
     let as_sample = |p: Point| match side {
         Side::Top | Side::Bottom => (p.x, p.y),
         Side::Left | Side::Right => (p.y, p.x),
     };
     let samples: Vec<(f64, f64)> = ends
         .iter()
-        .filter(|(_, beyond)| (beyond - depth as f64).abs() < 0.5)
+        .filter(|(_, beyond)| (beyond - width).abs() < 0.5)
         .map(|&(p, _)| as_sample(p))
         .collect();
     Curve::fit(&samples).unwrap_or_else(|| {
         let border = grid.border(side);
-        let step = depth as f64 * grid.pitch(side);
+        let step = width * grid.pitch(side);
         let outward = if matches!(side, Side::Top | Side::Left) {
             -step
         } else {
@@ -294,6 +303,150 @@ fn strip_edge(grid: &Grid, side: Side, depth: usize, ends: &[(Point, f64)]) -> C
             .collect();
         Curve::fit(&samples).expect("11 distinct positions")
     })
+}
+
+/// Clue cell sizes searched, as fractions of the grid's cell size.
+const CLUE_PITCH_RANGE: (f64, f64) = (0.6, 1.15);
+/// Ink this far from the grid's border or the strip's edge, in grid cells, is left out.
+const STRIP_MARGIN: f64 = 0.15;
+/// Ink counts when it's darker than the ink this many grid cells to either
+/// side, which keeps thin lines and digit strokes but drops wide marks.
+const RIDGE_REACH: f64 = 0.1;
+
+/// How many clue cells lie across a strip `width` grid cells wide.
+///
+/// Straightens the strip so its own lines run straight across it, then finds
+/// the spacing at which its thin ink repeats best: printed strip lines,
+/// dotted or thin, and digits centered in their cells all repeat once per
+/// clue cell. `None` when nothing repeats.
+fn strip_cells(
+    grid: &Grid,
+    side: Side,
+    edge: &Curve,
+    width: f64,
+    flat: &GrayImage,
+) -> Option<usize> {
+    let rows = straighten(grid, side, edge, flat);
+    let bins = rows.first()?.len();
+    let bins_per_cell = (bins - 1) as f64 / width;
+    let margin = (STRIP_MARGIN * bins_per_cell).round() as usize;
+    let reach = (RIDGE_REACH * bins_per_cell).round().max(2.0) as usize;
+    let span = bins.checked_sub(2 * margin)?;
+    let min_lag = (CLUE_PITCH_RANGE.0 * bins_per_cell).floor().max(2.0) as usize;
+    let max_lag = ((CLUE_PITCH_RANGE.1 * bins_per_cell).ceil() as usize).min(span / 2);
+    if max_lag < min_lag + 2 {
+        return None;
+    }
+    // Each row's ridges, less their mean, so unrelated ink correlates to zero.
+    let filtered: Vec<Vec<f64>> = rows
+        .iter()
+        .map(|row| {
+            let mut kept = ridges(row, reach)[margin..bins - margin].to_vec();
+            let mean = kept.iter().sum::<f64>() / span as f64;
+            kept.iter_mut().for_each(|v| *v -= mean);
+            kept
+        })
+        .collect();
+    let correlation: Vec<f64> = (min_lag - 1..=max_lag + 1)
+        .map(|lag| {
+            let sum: f64 = filtered
+                .iter()
+                .map(|r| r.iter().zip(&r[lag..]).map(|(a, b)| a * b).sum::<f64>())
+                .sum();
+            sum / (filtered.len() * (span - lag)) as f64
+        })
+        .collect();
+    // The strongest repeat strictly inside the searched range, refined between lags.
+    let k =
+        (1..correlation.len() - 1).max_by(|&a, &b| correlation[a].total_cmp(&correlation[b]))?;
+    let (before, peak, after) = (correlation[k - 1], correlation[k], correlation[k + 1]);
+    if peak <= 0.0 || peak < before || peak < after {
+        return None;
+    }
+    let curvature = before - 2.0 * peak + after;
+    let shift = if curvature < 0.0 {
+        0.5 * (before - after) / curvature
+    } else {
+        0.0
+    };
+    let period = (min_lag - 1 + k) as f64 + shift;
+    let cells = ((bins - 1) as f64 / period).round() as usize;
+    (cells > 0).then_some(cells)
+}
+
+/// The strip's darkness straightened into rows, one per pixel along the grid's
+/// border. Each row runs from the border (first bin) to the strip's outer
+/// edge (last bin), with one bin per pixel of the strip's median width.
+fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Vec<f64>> {
+    let border = grid.border(side);
+    let point = |position: f64, offset: f64| match side {
+        Side::Top | Side::Bottom => Point {
+            x: position,
+            y: offset,
+        },
+        Side::Left | Side::Right => Point {
+            x: offset,
+            y: position,
+        },
+    };
+    // Only rows between the two borders that run toward the strip.
+    let (a, b) = match side {
+        Side::Top | Side::Bottom => (Side::Left, Side::Right),
+        Side::Left | Side::Right => (Side::Top, Side::Bottom),
+    };
+    let positions: Vec<f64> = (border.start.ceil() as i64..=border.end.floor() as i64)
+        .map(|p| p as f64)
+        .filter(|&p| {
+            let on_border = point(p, border.curve.at(p));
+            grid.beyond(a, on_border) < 0.0 && grid.beyond(b, on_border) < 0.0
+        })
+        .collect();
+    let widths: Vec<f64> = positions
+        .iter()
+        .map(|&p| (edge.at(p) - border.curve.at(p)).abs())
+        .collect();
+    let bins = median(&widths).round() as usize;
+    if bins < 2 {
+        return Vec::new();
+    }
+    positions
+        .iter()
+        .map(|&p| {
+            let (from, to) = (border.curve.at(p), edge.at(p));
+            (0..bins)
+                .map(|k| {
+                    let t = k as f64 / (bins - 1) as f64;
+                    darkness(flat, point(p, from + (to - from) * t))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// How far each value stands above both its neighbors `reach` away: thin
+/// dark lines and strokes stand out, wide marks and smooth shading don't.
+fn ridges(values: &[f64], reach: usize) -> Vec<f64> {
+    (0..values.len())
+        .map(|i| {
+            let below = values[i.saturating_sub(reach)];
+            let above = values[(i + reach).min(values.len() - 1)];
+            (values[i] - below.max(above)).max(0.0)
+        })
+        .collect()
+}
+
+/// 0 for paper, 1 for full ink, interpolated between pixels.
+fn darkness(flat: &GrayImage, p: Point) -> f64 {
+    let (w, h) = (i64::from(flat.width()), i64::from(flat.height()));
+    let at = |x: i64, y: i64| {
+        let (x, y) = (x.clamp(0, w - 1), y.clamp(0, h - 1));
+        1.0 - f64::from(flat.get_pixel(x as u32, y as u32).0[0]) / 255.0
+    };
+    let (x0, y0) = (p.x.floor(), p.y.floor());
+    let (fx, fy) = (p.x - x0, p.y - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    (1.0 - fy) * ((1.0 - fx) * at(x0, y0) + fx * at(x0 + 1, y0))
+        + fy * ((1.0 - fx) * at(x0, y0 + 1) + fx * at(x0 + 1, y0 + 1))
 }
 
 /// Every line of one direction, found or interpolated, numbered from the
@@ -444,6 +597,26 @@ mod tests {
             assert!(
                 (p.x - corner.0).abs() < 2.0 && (p.y - corner.1).abs() < 2.0,
                 "{orientation:?}: corner at {p:?}, expected {corner:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn counts_clue_cells_narrower_than_grid_cells() {
+        // 18-pixel clue cells beside 24-pixel grid cells: the top strip is
+        // 3 grid cells deep and the left one 3.75, but they hold 4 and 5 clue cells.
+        let sketch = Sketch {
+            clue_cell: Some(18),
+            ..Sketch::new((15, 10), (4, 5))
+        };
+        let lattice = lattice_of(&sketch.draw()).unwrap();
+        assert_eq!(summary(&lattice), (Orientation::Upright, 15, 10, 4, 5));
+        for (row, column) in [(0, 5), (2, 7), (4, 0), (6, 2), (14, 20)] {
+            let p = lattice.point(row, column);
+            let (x, y) = sketch.at(row, column);
+            assert!(
+                (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
+                "point ({row}, {column}) is at {p:?}, drawn at ({x}, {y})"
             );
         }
     }

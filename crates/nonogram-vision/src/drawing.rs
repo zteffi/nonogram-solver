@@ -12,6 +12,8 @@ pub struct Sketch {
     /// Top-left corner of the whole lattice, strips included.
     pub origin: (i32, i32),
     pub cell: i32,
+    /// Clue cells' size across their strip, when it differs from `cell`.
+    pub clue_cell: Option<i32>,
     pub grid: (usize, usize),
     /// Clue cells above the grid and left of it.
     pub depths: (usize, usize),
@@ -27,6 +29,7 @@ impl Sketch {
             canvas: (1000, 800),
             origin: (60, 50),
             cell: 24,
+            clue_cell: None,
             grid,
             depths,
             rhythm: true,
@@ -36,9 +39,14 @@ impl Sketch {
 
     /// Pixel position of vertical line `column` and horizontal line `row`.
     pub fn at(&self, row: usize, column: usize) -> (i32, i32) {
+        let (top, left) = self.depths;
+        let offset = |line: usize, depth: usize| {
+            let clue = self.clue_cell.unwrap_or(self.cell);
+            line.min(depth) as i32 * clue + line.saturating_sub(depth) as i32 * self.cell
+        };
         (
-            self.origin.0 + column as i32 * self.cell,
-            self.origin.1 + row as i32 * self.cell,
+            self.origin.0 + offset(column, left),
+            self.origin.1 + offset(row, top),
         )
     }
 
@@ -98,10 +106,11 @@ impl Sketch {
                 let in_strip = (row < top) != (column < left);
                 if in_strip && (row + column) % 2 == 0 {
                     let (x, y) = self.at(row, column);
-                    let c = self.cell;
+                    let (x1, y1) = self.at(row + 1, column + 1);
+                    let (cw, ch) = (x1 - x, y1 - y);
                     draw_filled_rect_mut(
                         &mut image,
-                        Rect::at(x + c / 3, y + c / 4).of_size((c / 3) as u32, (c / 2) as u32),
+                        Rect::at(x + cw / 3, y + ch / 4).of_size((cw / 3) as u32, (ch / 2) as u32),
                         ink,
                     );
                 }

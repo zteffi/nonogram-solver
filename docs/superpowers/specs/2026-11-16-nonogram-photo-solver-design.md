@@ -64,11 +64,11 @@ Detection runs on a copy scaled to about 2000 px on the long side. The crops com
 4. **Check the structure.** Accept a candidate only if:
    - none of its lines runs into the photo's edge;
    - its thick lines border 5-cell blocks, with at most one shorter block, on the side away from the clues;
-   - the grid's lines continue past exactly two adjacent borders into clue strips. How far they continue, in cells, is each strip's depth;
+   - the grid's lines continue past exactly two adjacent borders into clue strips. How far they continue, in grid cells, is each strip's width. Its depth, the number of clue cells, is counted later from the strip's own repeating ink, because some booklets print clue cells narrower than grid cells;
    - no line crosses the corner block where the strips meet.
 
    The strips' sides set the orientation. When several candidates pass, the largest grid wins.
-5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. Strip lines are spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. This handles page curvature without a global dewarp.
+5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. Strip lines are spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. The strip's depth is where its printed lines and digits repeat best: once per clue cell. This handles page curvature without a global dewarp.
 6. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. The lattice is numbered in the puzzle's own orientation, so the patches come out upright.
 
 If no candidate passes, detection returns `NoPuzzleFound` with the largest candidate's reason: `NoGrid`, `CutOffAtEdge`, `NoFiveCellRhythm`, `NoClueStrips` or `CornerNotEmpty`. With `--debug-dir`, each step writes its intermediate image.
