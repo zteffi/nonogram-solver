@@ -69,6 +69,19 @@ impl Segment {
             .expect("two candidates");
         self.samples[nearest].1
     }
+
+    /// The offset at `position`, continued past the piece's ends along its
+    /// average slope, so a turned line's next piece lines up across a gap.
+    fn offset_along(&self, position: f64) -> f64 {
+        let near = position.clamp(self.start(), self.end());
+        let (first, last) = (self.samples[0], self.samples[self.samples.len() - 1]);
+        let slope = if last.0 > first.0 {
+            (last.1 - first.1) / (last.0 - first.0)
+        } else {
+            0.0
+        };
+        self.offset_near(near) + slope * (position - near)
+    }
 }
 
 /// Settings for [`trace_lines`], in working-image pixels.
@@ -104,10 +117,14 @@ pub fn trace_lines(mask: &GrayImage, direction: Direction, settings: TraceSettin
             .iter()
             .enumerate()
             .filter(|(_, (group, _))| {
-                // Cheap check before fitting: the pieces must meet at about the same offset.
-                let p = segment.start().clamp(group.start(), group.end());
+                // Cheap check before fitting: the pieces must meet at about the same
+                // offset, with the group continued along its slope across a gap.
+                let p = segment
+                    .start()
+                    .clamp(group.start(), group.end())
+                    .clamp(segment.start(), segment.end());
                 gap(group, &segment) <= settings.max_gap
-                    && (group.offset_near(p) - segment.offset_near(p)).abs()
+                    && (group.offset_along(p) - segment.offset_near(p)).abs()
                         <= 3.0 * settings.max_rms_error
             })
             .filter_map(|(i, (group, _))| {
@@ -247,6 +264,19 @@ mod tests {
         assert_eq!((line.start, line.end), (0.0, 99.0));
         assert_eq!(line.gaps, [(39.0, 60.0)]);
         assert!((line.curve.at(50.0) - 25.5).abs() < 1.0);
+    }
+
+    #[test]
+    fn joins_a_steep_line_across_a_gap() {
+        // y = 10 + 0.27 x (15°), two pixels thick, with a gap from x = 40 to x = 59.
+        let image = mask(120, 60, |x, y| {
+            let center = 10.0 + 0.27 * f64::from(x);
+            (f64::from(y) - center).abs() < 1.0 && !(40..60).contains(&x)
+        });
+        let lines = trace_lines(&image, Direction::Horizontal, SETTINGS);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].start, lines[0].end), (0.0, 119.0));
+        assert_eq!(lines[0].gaps, [(39.0, 60.0)]);
     }
 
     #[test]

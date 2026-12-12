@@ -9,102 +9,174 @@ pub enum Direction {
     Vertical,
 }
 
-/// Fills gaps of up to `max_gap` pixels between two ink pixels along `dir`,
-/// so dotted lines turn solid.
-pub fn close_gaps(mask: &GrayImage, dir: Direction, max_gap: u32) -> GrayImage {
-    map_lines(mask, dir, |line| {
-        let mut last_ink: Option<usize> = None;
-        for i in 0..line.len() {
-            if line[i] == INK {
-                if let Some(last) = last_ink {
-                    let gap = i - last - 1;
-                    if gap > 0 && gap <= max_gap as usize {
-                        line[last + 1..i].fill(INK);
-                    }
-                }
-                last_ink = Some(i);
-            }
-        }
-    })
-}
-
-/// Keeps only ink pixels in runs of at least `min_len` along `dir`. Digits
-/// and text are shorter than that and drop out; grid lines stay.
-pub fn keep_long_runs(mask: &GrayImage, dir: Direction, min_len: u32) -> GrayImage {
-    map_lines(mask, dir, |line| {
-        let mut start = 0;
-        while start < line.len() {
-            if line[start] != INK {
-                start += 1;
-                continue;
-            }
-            let end = (start..line.len())
-                .find(|&i| line[i] != INK)
-                .unwrap_or(line.len());
-            if end - start < min_len as usize {
-                line[start..end].fill(0);
-            }
-            start = end;
-        }
-    })
-}
-
-/// Applies `f` to every row (for `Horizontal`) or column (for `Vertical`).
-fn map_lines(mask: &GrayImage, dir: Direction, mut f: impl FnMut(&mut [u8])) -> GrayImage {
-    let (w, h) = (mask.width() as usize, mask.height() as usize);
-    let mut out = mask.clone().into_raw();
-    match dir {
-        Direction::Horizontal => out.chunks_mut(w).for_each(f),
-        Direction::Vertical => {
-            let mut column = vec![0u8; h];
-            for x in 0..w {
-                for y in 0..h {
-                    column[y] = out[y * w + x];
-                }
-                f(&mut column);
-                for y in 0..h {
-                    out[y * w + x] = column[y];
+/// Keeps the ink of lines that run along `dir`, turned by any of `slopes`
+/// (offset per pixel along `dir`). Along each slope, gaps of up to `max_gap`
+/// pixels close, and only runs of at least `min_len` pixels stay. Digits and
+/// text are shorter than that and drop out. Closed gaps are filled in only
+/// along `dir` itself, so dotted lines turn solid there: on a slant, a
+/// stair-stepped pixel line would fill pixels beside the line and thicken it.
+pub fn keep_lines(
+    mask: &GrayImage,
+    dir: Direction,
+    slopes: &[f64],
+    max_gap: u32,
+    min_len: u32,
+) -> GrayImage {
+    let raw = mask.as_raw();
+    let mut out = vec![0u8; raw.len()];
+    for &slope in slopes {
+        for_each_slanted_line(mask, dir, slope, |pixels, values| {
+            close_gaps(values, max_gap);
+            keep_long_runs(values, min_len);
+            for (&i, &v) in pixels.iter().zip(values.iter()) {
+                if v == INK && (slope == 0.0 || raw[i] == INK) {
+                    out[i] = INK;
                 }
             }
-        }
+        });
     }
     GrayImage::from_raw(mask.width(), mask.height(), out).expect("same size")
 }
 
+/// Fills gaps of up to `max_gap` pixels between two ink pixels in `line`.
+fn close_gaps(line: &mut [u8], max_gap: u32) {
+    let mut last_ink: Option<usize> = None;
+    for i in 0..line.len() {
+        if line[i] == INK {
+            if let Some(last) = last_ink {
+                let gap = i - last - 1;
+                if gap > 0 && gap <= max_gap as usize {
+                    line[last + 1..i].fill(INK);
+                }
+            }
+            last_ink = Some(i);
+        }
+    }
+}
+
+/// Clears ink in runs shorter than `min_len` in `line`.
+fn keep_long_runs(line: &mut [u8], min_len: u32) {
+    let mut start = 0;
+    while start < line.len() {
+        if line[start] != INK {
+            start += 1;
+            continue;
+        }
+        let end = (start..line.len())
+            .find(|&i| line[i] != INK)
+            .unwrap_or(line.len());
+        if end - start < min_len as usize {
+            line[start..end].fill(0);
+        }
+        start = end;
+    }
+}
+
+/// Calls `f` with every straight line of pixels along `dir` turned by
+/// `slope`: the pixels' indexes into `mask`'s raw data, and their values.
+/// With slope 0, the lines are the rows (for `Horizontal`) or the columns.
+fn for_each_slanted_line(
+    mask: &GrayImage,
+    dir: Direction,
+    slope: f64,
+    mut f: impl FnMut(&[usize], &mut [u8]),
+) {
+    let (w, h) = (i64::from(mask.width()), i64::from(mask.height()));
+    let raw = mask.as_raw();
+    let (length, across) = match dir {
+        Direction::Horizontal => (w, h),
+        Direction::Vertical => (h, w),
+    };
+    let shifts: Vec<i64> = (0..length)
+        .map(|p| (slope * p as f64).round() as i64)
+        .collect();
+    let last = shifts.last().copied().unwrap_or(0);
+    let (lowest, highest) = (last.min(0), last.max(0));
+    let (mut pixels, mut values) = (Vec::new(), Vec::new());
+    for start in -highest..across - lowest {
+        pixels.clear();
+        values.clear();
+        for (p, shift) in shifts.iter().enumerate() {
+            let offset = start + shift;
+            if !(0..across).contains(&offset) {
+                continue;
+            }
+            let (x, y) = match dir {
+                Direction::Horizontal => (p as i64, offset),
+                Direction::Vertical => (offset, p as i64),
+            };
+            let i = (y * w + x) as usize;
+            pixels.push(i);
+            values.push(raw[i]);
+        }
+        if !pixels.is_empty() {
+            f(&pixels, &mut values);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use image::Luma;
+
     use super::*;
 
-    fn row(pixels: &str) -> GrayImage {
-        let raw = pixels
+    fn line(pixels: &str) -> Vec<u8> {
+        pixels
             .bytes()
             .map(|b| if b == b'#' { INK } else { 0 })
-            .collect();
-        GrayImage::from_raw(pixels.len() as u32, 1, raw).unwrap()
+            .collect()
     }
 
-    fn text(mask: &GrayImage) -> String {
-        mask.pixels()
-            .map(|p| if p.0[0] == INK { '#' } else { '.' })
+    fn text(line: &[u8]) -> String {
+        line.iter()
+            .map(|&p| if p == INK { '#' } else { '.' })
             .collect()
+    }
+
+    fn is_ink(mask: &GrayImage, x: u32, y: u32) -> bool {
+        mask.get_pixel(x, y).0[0] == INK
     }
 
     #[test]
     fn close_gaps_joins_dots_but_not_distant_marks() {
-        let closed = close_gaps(&row("#.#..#....#"), Direction::Horizontal, 2);
-        assert_eq!(text(&closed), "######....#");
+        let mut row = line("#.#..#....#");
+        close_gaps(&mut row, 2);
+        assert_eq!(text(&row), "######....#");
     }
 
     #[test]
     fn keep_long_runs_drops_short_runs() {
-        let kept = keep_long_runs(&row("##.####.###"), Direction::Horizontal, 3);
-        assert_eq!(text(&kept), "...####.###");
+        let mut row = line("##.####.###");
+        keep_long_runs(&mut row, 3);
+        assert_eq!(text(&row), "...####.###");
     }
 
     #[test]
     fn vertical_runs_follow_columns() {
         let column = GrayImage::from_raw(1, 5, vec![INK, INK, 0, INK, 0]).unwrap();
-        let kept = keep_long_runs(&column, Direction::Vertical, 2);
+        let kept = keep_lines(&column, Direction::Vertical, &[0.0], 0, 2);
         assert_eq!(kept.into_raw(), vec![INK, INK, 0, 0, 0]);
+    }
+
+    #[test]
+    fn keeps_slanted_lines_and_drops_marks() {
+        // A 2-pixel line falling 1 pixel every 5 (slope 0.2, about 11°), above a 10x10 blob.
+        let mask = GrayImage::from_fn(100, 60, |x, y| {
+            let line = y == 10 + x / 5 || y == 11 + x / 5;
+            let blob = (70..80).contains(&x) && (40..50).contains(&y);
+            Luma([if line || blob { INK } else { 0 }])
+        });
+        let level = keep_lines(&mask, Direction::Horizontal, &[0.0], 3, 24);
+        assert!(level.pixels().all(|p| p.0[0] == 0), "level runs are short");
+        let slanted = keep_lines(&mask, Direction::Horizontal, &[0.0, 0.2], 3, 24);
+        for (x, y, _) in mask.enumerate_pixels() {
+            if y < 40 && is_ink(&mask, x, y) {
+                assert!(is_ink(&slanted, x, y), "line pixel ({x}, {y}) dropped");
+            }
+            if y >= 40 {
+                assert!(!is_ink(&slanted, x, y), "blob pixel ({x}, {y}) kept");
+            }
+        }
     }
 }

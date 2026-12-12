@@ -7,7 +7,7 @@ use crate::lattice::{Lattice, Point};
 use crate::lines::{Line, TraceSettings, trace_lines};
 use crate::photo::darkest_channel;
 use crate::rhythm::RhythmSettings;
-use crate::runs::{Direction, close_gaps, keep_long_runs};
+use crate::runs::{Direction, keep_lines};
 use crate::structure::{Reason, StructureSettings, find_lattice};
 
 // Detection runs on a copy whose long side is WORKING_SIZE pixels. Every
@@ -22,9 +22,12 @@ const THRESHOLD_RATIO: f32 = 0.85;
 const MAX_GAP: u32 = 3;
 /// Runs shorter than this are digits or text, not lines.
 const MIN_RUN: u32 = 24;
+/// Lines are looked for at these angles from the image's axes, in degrees,
+/// so a puzzle turned up to about 15° keeps its thin lines.
+const TILTS: [f64; 7] = [-15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
 const TRACE: TraceSettings = TraceSettings {
     min_segment: 30.0,
-    max_thickness: 8.0,
+    max_thickness: 9.0,
     max_gap: 30.0,
     max_rms_error: 1.0,
     min_line: 150.0,
@@ -82,8 +85,9 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
     let gray = darkest_channel(working);
     let flat = flatten(&gray, FLATTEN_RADIUS);
     let ink = threshold(&flat, THRESHOLD_RADIUS, THRESHOLD_RATIO);
+    let slopes = TILTS.map(|degrees: f64| degrees.to_radians().tan());
     let masks = [Direction::Horizontal, Direction::Vertical]
-        .map(|d| keep_long_runs(&close_gaps(&ink, d, MAX_GAP), d, MIN_RUN));
+        .map(|d| keep_lines(&ink, d, &slopes, MAX_GAP, MIN_RUN));
     let horizontal = trace_lines(&masks[0], Direction::Horizontal, TRACE);
     let vertical = trace_lines(&masks[1], Direction::Vertical, TRACE);
     let candidates = candidates(&horizontal, &vertical, CROSSING_TOLERANCE, MIN_CROSSINGS)
@@ -408,6 +412,62 @@ mod tests {
             (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
             "{p:?}"
         );
+    }
+
+    #[test]
+    fn finds_a_puzzle_turned_up_to_15_degrees() {
+        use imageproc::geometric_transformations::{Border, Interpolation, rotate_about_center};
+        // Centered on the canvas, so the turned puzzle stays inside it.
+        let (cx, cy) = (450.0, 400.0);
+        let square = Sketch {
+            canvas: (900, 800),
+            origin: (234, 232),
+            ..PUZZLE
+        };
+        // Clue cells narrower than grid cells, so the strips' depths come from counting them.
+        let narrow = Sketch {
+            clue_cell: Some(18),
+            origin: (252, 250),
+            ..square
+        };
+        for (sketch, degrees) in [-15.0f64, -10.0, -5.0, 5.0, 10.0, 15.0]
+            .into_iter()
+            .flat_map(|d| [(square, d), (narrow, d)])
+        {
+            let turned = rotate_about_center(
+                &sketch.draw(),
+                degrees.to_radians() as f32,
+                Interpolation::Bilinear,
+                Border::Constant(Rgb([245, 245, 240])),
+            );
+            let lattice =
+                detect(&turned, None).unwrap_or_else(|e| panic!("turned {degrees}°: {e}"));
+            assert_eq!(
+                (
+                    lattice.orientation,
+                    lattice.grid_width,
+                    lattice.grid_height,
+                    lattice.top_depth,
+                    lattice.left_depth
+                ),
+                (Orientation::Upright, 15, 10, 4, 3),
+                "turned {degrees}°"
+            );
+            // Turning is clockwise about the canvas center. Point (0, 3), on the
+            // strip's outer edge, comes from line ends, which turned lines blur by
+            // up to 2 pixels.
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            for (row, column) in [(0, 3), (4, 3), (14, 18), (9, 10)] {
+                let (x, y) = sketch.at(row, column);
+                let (dx, dy) = (f64::from(x) - cx, f64::from(y) - cy);
+                let (ex, ey) = (cx + cos * dx - sin * dy, cy + sin * dx + cos * dy);
+                let p = lattice.point(row, column);
+                assert!(
+                    (p.x - ex).abs() < 2.5 && (p.y - ey).abs() < 2.5,
+                    "turned {degrees}°: point ({row}, {column}) at {p:?}, expected ({ex:.1}, {ey:.1})"
+                );
+            }
+        }
     }
 
     #[test]

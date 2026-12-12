@@ -1,4 +1,5 @@
-use image::{RgbImage, imageops};
+use image::{Rgb, RgbImage, imageops};
+use imageproc::geometric_transformations::{Border, Interpolation, rotate_about_center};
 use nonogram_vision::{Lattice, NoPuzzleFound, Orientation, Reason, detect, load_photo};
 
 const PHOTOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/photos");
@@ -44,6 +45,12 @@ fn booklet_puzzle_14() {
 }
 
 #[test]
+fn booklet_puzzle_15() {
+    // Turned about 10° on a curved page: its lines run 4° to 16° off the photo's axes.
+    check("booklet-puzzle-15", (20, 30, 8, 5));
+}
+
+#[test]
 fn booklet_puzzle_27() {
     // Puzzle 26, a smaller one, sits just above it; one column line of each
     // lines up across the gap between them.
@@ -58,6 +65,21 @@ fn booklet_puzzle_31() {
 #[test]
 fn booklet_puzzle_32() {
     check("booklet-puzzle-32", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_42() {
+    // On a curved page: near the spine its thin lines slant up to 1 pixel in 3.
+    check("booklet-puzzle-42", (25, 25, 4, 7));
+}
+
+#[test]
+fn booklet_puzzle_41_beside_the_spine() {
+    // Puzzle 41 sits above 42, against the spine, where the page curves most.
+    let full = photo("booklet-puzzle-42");
+    let top = imageops::crop_imm(&full, 0, 0, 3000, 1790).to_image();
+    let lattice = detect(&top, None).unwrap();
+    assert_eq!(summary(&lattice), (Orientation::Upright, 25, 15, 5, 6));
 }
 
 #[test]
@@ -83,6 +105,19 @@ fn turned_photo() {
         summary(&lattice),
         (Orientation::CounterClockwise90, 20, 20, 6, 5)
     );
+}
+
+#[test]
+fn photo_turned_10_degrees() {
+    // Counter-clockwise, about the center; the corners that leave the photo are cut off.
+    let turned = rotate_about_center(
+        &photo("booklet-puzzle-31"),
+        (-10.0f32).to_radians(),
+        Interpolation::Bilinear,
+        Border::Constant(Rgb([110, 80, 60])),
+    );
+    let lattice = detect(&turned, None).unwrap();
+    assert_eq!(summary(&lattice), (Orientation::Upright, 20, 30, 8, 6));
 }
 
 #[test]

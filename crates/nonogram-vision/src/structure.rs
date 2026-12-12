@@ -2,7 +2,7 @@ use std::fmt;
 
 use image::GrayImage;
 
-use crate::candidates::Candidate;
+use crate::candidates::{Candidate, intersection};
 use crate::curve::Curve;
 use crate::lattice::{Lattice, Orientation, Point};
 use crate::lines::Line;
@@ -409,18 +409,65 @@ fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Ve
     if bins < 2 {
         return Vec::new();
     }
+    // Each row follows the grid's lines that cross the border, so in a turned
+    // photo it stays inside one column of clue cells instead of cutting across them.
+    let across = match side {
+        Side::Top | Side::Bottom => &grid.columns.known,
+        Side::Left | Side::Right => &grid.rows.known,
+    };
+    let across = spread_out(across.iter().map(|(_, line)| {
+        let at_border = match side {
+            Side::Top | Side::Bottom => intersection(border, line).x,
+            Side::Left | Side::Right => intersection(line, border).y,
+        };
+        (at_border, &line.curve)
+    }));
     positions
         .iter()
         .map(|&p| {
-            let (from, to) = (border.curve.at(p), edge.at(p));
+            // The lines either side of `p` at the border, and how far between them it lies.
+            let between = (across.len() >= 2).then(|| {
+                let k = across
+                    .partition_point(|&(b, _)| b < p)
+                    .clamp(1, across.len() - 1);
+                let ((b0, l0), (b1, l1)) = (across[k - 1], across[k]);
+                (l0, l1, (p - b0) / (b1 - b0))
+            });
+            // The row's position along the border at `offset` across it.
+            let row = |offset: f64| match between {
+                Some((l0, l1, s)) => (1.0 - s) * l0.at(offset) + s * l1.at(offset),
+                None => p,
+            };
+            let meet = |curve: &Curve| {
+                let mut offset = curve.at(p);
+                for _ in 0..10 {
+                    offset = curve.at(row(offset));
+                }
+                offset
+            };
+            let (from, to) = (meet(&border.curve), meet(edge));
             (0..bins)
                 .map(|k| {
                     let t = k as f64 / (bins - 1) as f64;
-                    darkness(flat, point(p, from + (to - from) * t))
+                    let offset = from + (to - from) * t;
+                    darkness(flat, point(row(offset), offset))
                 })
                 .collect()
         })
         .collect()
+}
+
+/// Keeps each line that crosses the border at least a pixel past the one
+/// kept before it, so rows never interpolate between two lines that cross
+/// it at the same point.
+fn spread_out<T>(crossings: impl IntoIterator<Item = (f64, T)>) -> Vec<(f64, T)> {
+    let mut kept: Vec<(f64, T)> = Vec::new();
+    for (at, line) in crossings {
+        if kept.last().is_none_or(|&(last, _)| at >= last + 1.0) {
+            kept.push((at, line));
+        }
+    }
+    kept
 }
 
 /// How far each value stands above both its neighbors `reach` away: thin
@@ -545,6 +592,18 @@ mod tests {
             l.top_depth,
             l.left_depth,
         )
+    }
+
+    #[test]
+    fn spread_out_drops_lines_crossing_where_the_last_one_did() {
+        let kept = spread_out([
+            (10.0, 'a'),
+            (10.0, 'b'),
+            (10.4, 'c'),
+            (30.0, 'd'),
+            (29.0, 'e'),
+        ]);
+        assert_eq!(kept, [(10.0, 'a'), (30.0, 'd')]);
     }
 
     #[test]
