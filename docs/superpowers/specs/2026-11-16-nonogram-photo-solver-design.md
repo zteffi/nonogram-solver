@@ -60,7 +60,7 @@ Detection runs on a copy scaled to about 2000 px on the long side. The crops com
 
 1. **Normalize.** Convert to grayscale using the darkest color channel, so red ink becomes as dark as black ink. Divide by a heavily blurred copy to flatten shadows and gray backgrounds. Apply an adaptive threshold.
 2. **Keep only lines.** Close gaps of up to 3 pixels along each direction, then keep only runs of ink at least 24 pixels long. Digits and text drop out. So do most dotted and faint clue-strip lines, which the later steps don't need as traced lines. Step 5 reads that printed ink from the flattened image.
-3. **Trace each line as a curve.** Fit every line with a cubic curve, joining pieces that line up. Lines that cross, directly or through other lines, form one candidate.
+3. **Trace each line as a curve.** Fit every line with a cubic curve, joining pieces that line up. Lines that cross, directly or through other lines, form one candidate. Joining can link a column of one puzzle to a column of another printed just below it, across the paper between them. So each candidate's lines are also cut at the gaps that joining bridged where no other line crosses. If that splits the candidate into separate groups, each group becomes a candidate of its own instead.
 4. **Check the structure.** Accept a candidate only if:
    - none of its lines runs into the photo's edge;
    - its thick lines border 5-cell blocks, with at most one shorter block, on the side away from the clues;

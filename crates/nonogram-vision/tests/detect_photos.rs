@@ -44,6 +44,13 @@ fn booklet_puzzle_14() {
 }
 
 #[test]
+fn booklet_puzzle_27() {
+    // Puzzle 26, a smaller one, sits just above it; one column line of each
+    // lines up across the gap between them.
+    check("booklet-puzzle-27", (25, 25, 6, 7));
+}
+
+#[test]
 fn booklet_puzzle_31() {
     check("booklet-puzzle-31", (20, 30, 8, 6));
 }

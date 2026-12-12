@@ -51,10 +51,16 @@ impl Sketch {
     }
 
     pub fn draw(&self) -> RgbImage {
+        let mut image = RgbImage::from_pixel(self.canvas.0, self.canvas.1, Rgb([245, 245, 240]));
+        self.draw_on(&mut image);
+        image
+    }
+
+    /// Draws the puzzle onto `image`, ignoring `canvas`, so several puzzles can share a page.
+    pub fn draw_on(&self, image: &mut RgbImage) {
         let (w, h) = self.grid;
         let (top, left) = self.depths;
         let (rows, columns) = (top + h, left + w);
-        let mut image = RgbImage::from_pixel(self.canvas.0, self.canvas.1, Rgb([245, 245, 240]));
         let ink = Rgb([30, 30, 30]);
         let thick = |line: usize, border: usize, size: usize| {
             line == border
@@ -76,7 +82,7 @@ impl Sketch {
                 2
             };
             draw_filled_rect_mut(
-                &mut image,
+                image,
                 Rect::at(x0, y - width / 2).of_size((x1 - x0) as u32 + 2, width as u32),
                 ink,
             );
@@ -95,7 +101,7 @@ impl Sketch {
                 2
             };
             draw_filled_rect_mut(
-                &mut image,
+                image,
                 Rect::at(x - width / 2, y0).of_size(width as u32, (y1 - y0) as u32 + 2),
                 ink,
             );
@@ -109,13 +115,12 @@ impl Sketch {
                     let (x1, y1) = self.at(row + 1, column + 1);
                     let (cw, ch) = (x1 - x, y1 - y);
                     draw_filled_rect_mut(
-                        &mut image,
+                        image,
                         Rect::at(x + cw / 3, y + ch / 4).of_size((cw / 3) as u32, (ch / 2) as u32),
                         ink,
                     );
                 }
             }
         }
-        image
     }
 }

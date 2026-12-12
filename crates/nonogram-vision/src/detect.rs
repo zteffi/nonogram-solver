@@ -274,6 +274,54 @@ mod tests {
         );
     }
 
+    /// Two puzzles stacked on one page, as in a booklet: a smaller one above a
+    /// larger one, so close that the column lines they share across the gap
+    /// trace as single lines: every 6th upper column lines up with every 5th
+    /// lower one. The upper puzzle starts further left, like puzzle 26 above 27.
+    fn stacked_puzzles() -> (RgbImage, Sketch, Sketch) {
+        let upper = Sketch {
+            canvas: (720, 840),
+            origin: (72, 40),
+            cell: 20,
+            ..Sketch::new((20, 10), (3, 3))
+        };
+        let lower = Sketch {
+            origin: (40, 320),
+            ..Sketch::new((20, 15), (6, 3))
+        };
+        let mut page = upper.draw();
+        lower.draw_on(&mut page);
+        (page, upper, lower)
+    }
+
+    #[test]
+    fn splits_stacked_puzzles_joined_across_the_gap() {
+        let (page, _, _) = stacked_puzzles();
+        let sizes: Vec<(usize, usize)> = trace(&page)
+            .candidates
+            .iter()
+            .map(|c| (c.horizontal.len(), c.vertical.len()))
+            .collect();
+        // Both puzzles as they were traced, then each one on its own: 3 + 10 + 1
+        // and 6 + 15 + 1 horizontal lines, 3 + 20 + 1 vertical ones each.
+        assert!(sizes.contains(&(14, 24)), "{sizes:?}");
+        assert!(sizes.contains(&(22, 24)), "{sizes:?}");
+    }
+
+    #[test]
+    fn finds_the_larger_of_two_stacked_puzzles() {
+        let (page, _, lower) = stacked_puzzles();
+        let lattice = detect(&page, None).unwrap();
+        assert_eq!((lattice.grid_width, lattice.grid_height), (20, 15));
+        assert_eq!((lattice.top_depth, lattice.left_depth), (6, 3));
+        let p = lattice.point(6, 3);
+        let (x, y) = lower.at(6, 3);
+        assert!(
+            (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
+            "{p:?}"
+        );
+    }
+
     #[test]
     fn rejects_a_blank_page() {
         let blank = RgbImage::from_pixel(800, 600, Rgb([240, 240, 240]));

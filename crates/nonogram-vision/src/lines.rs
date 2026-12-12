@@ -13,6 +13,9 @@ pub struct Line {
     /// First and last position the line covers, along its direction.
     pub start: f64,
     pub end: f64,
+    /// Stretches without ink that the tracer bridged to join the line's
+    /// pieces: where the ink stops and where it starts again, along the line.
+    pub gaps: Vec<(f64, f64)>,
 }
 
 impl Line {
@@ -131,6 +134,12 @@ pub fn trace_lines(mask: &GrayImage, direction: Direction, settings: TraceSettin
             curve,
             start: segment.start(),
             end: segment.end(),
+            gaps: segment
+                .samples
+                .windows(2)
+                .filter(|w| w[1].0 - w[0].0 > 1.0)
+                .map(|w| (w[0].0, w[1].0))
+                .collect(),
         })
         .filter(|line| line.length() >= settings.min_line)
         .collect()
@@ -236,6 +245,7 @@ mod tests {
         assert_eq!(lines.len(), 1);
         let line = &lines[0];
         assert_eq!((line.start, line.end), (0.0, 99.0));
+        assert_eq!(line.gaps, [(39.0, 60.0)]);
         assert!((line.curve.at(50.0) - 25.5).abs() < 1.0);
     }
 

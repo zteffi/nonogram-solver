@@ -43,12 +43,38 @@ pub struct Candidate {
 /// Groups lines into candidates: lines that cross, directly or through other
 /// lines, land in the same candidate. Lines that cross fewer than
 /// `min_crossings` lines are dropped first, since grid lines cross many.
+///
+/// The tracer joins pieces of a line across short gaps, so a column of one
+/// puzzle can join the column of another printed just below it, and the two
+/// puzzles become one group. A group that falls apart when its lines are cut
+/// at the gaps no other line crosses is split into those parts.
 pub fn candidates(
     horizontal: &[Line],
     vertical: &[Line],
     tolerance: f64,
     min_crossings: usize,
 ) -> Vec<Candidate> {
+    group(horizontal, vertical, tolerance, min_crossings)
+        .into_iter()
+        .map(|(h, v)| Candidate {
+            horizontal: h.iter().map(|&i| horizontal[i].clone()).collect(),
+            vertical: v.iter().map(|&j| vertical[j].clone()).collect(),
+        })
+        .flat_map(|c| split_at_gaps(c, tolerance, min_crossings))
+        .map(|mut c| {
+            sort_lines(&mut c, tolerance);
+            c
+        })
+        .collect()
+}
+
+/// The groups of crossing lines, as indices into `horizontal` and `vertical`.
+fn group(
+    horizontal: &[Line],
+    vertical: &[Line],
+    tolerance: f64,
+    min_crossings: usize,
+) -> Vec<(Vec<usize>, Vec<usize>)> {
     let (nh, nv) = (horizontal.len(), vertical.len());
     let mut crossing = vec![vec![false; nv]; nh];
     for (i, h) in horizontal.iter().enumerate() {
@@ -98,37 +124,121 @@ pub fn candidates(
         }
     }
 
-    let mut groups: Vec<(usize, Candidate)> = Vec::new();
+    let mut groups: Vec<(usize, Vec<usize>, Vec<usize>)> = Vec::new();
     for k in 0..nh + nv {
         let kept = if k < nh { keep_h[k] } else { keep_v[k - nh] };
         if !kept {
             continue;
         }
         let r = root(&mut parent, k);
-        let index = match groups.iter().position(|(root, _)| *root == r) {
+        let index = match groups.iter().position(|(root, _, _)| *root == r) {
             Some(index) => index,
             None => {
-                groups.push((
-                    r,
-                    Candidate {
-                        horizontal: Vec::new(),
-                        vertical: Vec::new(),
-                    },
-                ));
+                groups.push((r, Vec::new(), Vec::new()));
                 groups.len() - 1
             }
         };
         if k < nh {
-            groups[index].1.horizontal.push(horizontal[k].clone());
+            groups[index].1.push(k);
         } else {
-            groups[index].1.vertical.push(vertical[k - nh].clone());
+            groups[index].2.push(k - nh);
         }
     }
-    groups
+    groups.into_iter().map(|(_, h, v)| (h, v)).collect()
+}
+
+/// Splits a candidate into the groups its lines form when cut at every gap
+/// that no line of the other direction crosses. A gap a crossing line explains,
+/// such as where a thin line fades next to a thick one, stays bridged. With
+/// fewer than two groups, the candidate stays as it is.
+fn split_at_gaps(candidate: Candidate, tolerance: f64, min_crossings: usize) -> Vec<Candidate> {
+    let horizontal = pieces(&candidate.horizontal, &candidate.vertical, tolerance);
+    let vertical = pieces(&candidate.vertical, &candidate.horizontal, tolerance);
+    if horizontal.len() == candidate.horizontal.len() && vertical.len() == candidate.vertical.len()
+    {
+        return vec![candidate];
+    }
+    let lines = |pieces: &[(usize, Line)]| -> Vec<Line> {
+        pieces.iter().map(|(_, line)| line.clone()).collect()
+    };
+    let parts = group(
+        &lines(&horizontal),
+        &lines(&vertical),
+        tolerance,
+        min_crossings,
+    );
+    if parts.len() < 2 {
+        return vec![candidate];
+    }
+    parts
         .into_iter()
-        .map(|(_, mut c)| {
-            sort_lines(&mut c, tolerance);
-            c
+        .map(|(h, v)| Candidate {
+            horizontal: rejoin(&candidate.horizontal, &horizontal, &h),
+            vertical: rejoin(&candidate.vertical, &vertical, &v),
+        })
+        .collect()
+}
+
+/// Each line cut at its gaps that no line of `across` crosses, with the
+/// index of the line each piece came from.
+fn pieces(lines: &[Line], across: &[Line], tolerance: f64) -> Vec<(usize, Line)> {
+    let mut out = Vec::new();
+    for (k, line) in lines.iter().enumerate() {
+        let crossed: Vec<f64> = across
+            .iter()
+            .filter(|a| lines_cross(line, a, tolerance))
+            .map(|a| match line.direction {
+                Direction::Horizontal => intersection(line, a).x,
+                Direction::Vertical => intersection(a, line).y,
+            })
+            .collect();
+        let mut piece = Line {
+            gaps: Vec::new(),
+            ..line.clone()
+        };
+        for &(from, to) in &line.gaps {
+            if crossed.iter().any(|&p| p > from && p < to) {
+                piece.gaps.push((from, to));
+            } else {
+                let rest = Line {
+                    start: to,
+                    gaps: Vec::new(),
+                    ..line.clone()
+                };
+                let mut done = std::mem::replace(&mut piece, rest);
+                done.end = from;
+                out.push((k, done));
+            }
+        }
+        out.push((k, piece));
+    }
+    out
+}
+
+/// The lines of one part, `part` indexing into `pieces`. Pieces of the same
+/// line that stayed together become one line again.
+fn rejoin(lines: &[Line], pieces: &[(usize, Line)], part: &[usize]) -> Vec<Line> {
+    let mut joined: Vec<(usize, Line)> = Vec::new();
+    for &i in part {
+        let (k, piece) = &pieces[i];
+        match joined.iter_mut().find(|(j, _)| j == k) {
+            Some((_, line)) => {
+                line.start = line.start.min(piece.start);
+                line.end = line.end.max(piece.end);
+            }
+            None => joined.push((*k, piece.clone())),
+        }
+    }
+    joined
+        .into_iter()
+        .map(|(k, mut line)| {
+            line.gaps = lines[k]
+                .gaps
+                .iter()
+                .copied()
+                .filter(|&(from, to)| from >= line.start && to <= line.end)
+                .collect();
+            line
         })
         .collect()
 }
@@ -174,6 +284,7 @@ mod tests {
             curve: Curve::fit(&samples).unwrap(),
             start,
             end,
+            gaps: Vec::new(),
         }
     }
 
@@ -223,6 +334,55 @@ mod tests {
                 .iter()
                 .all(|c| c.horizontal.len() == 6 && c.vertical.len() == 6)
         );
+    }
+
+    #[test]
+    fn splits_grids_joined_across_a_gap() {
+        // Two grids, one above the other, whose vertical lines were traced
+        // as single lines across the paper between them. Ink runs on through
+        // the grids' bottom and top lines, so the gaps start past them.
+        let (mut horizontal, vertical) = grid(6, 10.0, 0.0, 0.0);
+        horizontal.extend(grid(6, 10.0, 0.0, 100.0).0);
+        let joined: Vec<Line> = vertical
+            .into_iter()
+            .map(|l| Line {
+                start: -1.0,
+                end: 151.0,
+                gaps: vec![(51.0, 99.0)],
+                ..l
+            })
+            .collect();
+        let found = candidates(&horizontal, &joined, 2.0, 3);
+        assert_eq!(found.len(), 2);
+        for (c, ends) in found.iter().zip([(-1.0, 51.0), (99.0, 151.0)]) {
+            assert_eq!((c.horizontal.len(), c.vertical.len()), (6, 6));
+            for l in &c.vertical {
+                assert_eq!((l.start, l.end), ends);
+                assert!(l.gaps.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_a_gap_that_a_line_crosses() {
+        // Where a thin line fades on both sides of a thick one.
+        let (horizontal, mut vertical) = grid(6, 10.0, 0.0, 0.0);
+        vertical[2].gaps = vec![(15.0, 25.0)];
+        let found = candidates(&horizontal, &vertical, 2.0, 3);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].vertical[2].gaps, [(15.0, 25.0)]);
+    }
+
+    #[test]
+    fn keeps_a_line_whole_when_cutting_it_splits_nothing() {
+        // A faded stretch between two crossings inside one grid.
+        let (horizontal, mut vertical) = grid(6, 10.0, 0.0, 0.0);
+        vertical[2].gaps = vec![(22.0, 28.0)];
+        let found = candidates(&horizontal, &vertical, 2.0, 3);
+        assert_eq!(found.len(), 1);
+        let line = &found[0].vertical[2];
+        assert_eq!((line.start, line.end), (0.0, 50.0));
+        assert_eq!(line.gaps, [(22.0, 28.0)]);
     }
 
     #[test]
