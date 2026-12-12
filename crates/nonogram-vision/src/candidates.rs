@@ -38,6 +38,10 @@ pub struct Candidate {
     pub horizontal: Vec<Line>,
     /// Left to right.
     pub vertical: Vec<Line>,
+    /// What the candidate falls apart into when its lines are cut at the gaps
+    /// no crossing line explains, if that gives two or more groups. Only
+    /// worth trying when the candidate as a whole isn't a puzzle.
+    pub parts: Vec<Candidate>,
 }
 
 /// Groups lines into candidates: lines that cross, directly or through other
@@ -47,7 +51,7 @@ pub struct Candidate {
 /// The tracer joins pieces of a line across short gaps, so a column of one
 /// puzzle can join the column of another printed just below it, and the two
 /// puzzles become one group. A group that falls apart when its lines are cut
-/// at the gaps no other line crosses is split into those parts.
+/// at the gaps no other line crosses keeps those parts as `parts`.
 pub fn candidates(
     horizontal: &[Line],
     vertical: &[Line],
@@ -59,9 +63,13 @@ pub fn candidates(
         .map(|(h, v)| Candidate {
             horizontal: h.iter().map(|&i| horizontal[i].clone()).collect(),
             vertical: v.iter().map(|&j| vertical[j].clone()).collect(),
+            parts: Vec::new(),
         })
-        .flat_map(|c| split_at_gaps(c, tolerance, min_crossings))
         .map(|mut c| {
+            c.parts = split_at_gaps(&c, tolerance, min_crossings);
+            for part in &mut c.parts {
+                sort_lines(part, tolerance);
+            }
             sort_lines(&mut c, tolerance);
             c
         })
@@ -147,16 +155,16 @@ fn group(
     groups.into_iter().map(|(_, h, v)| (h, v)).collect()
 }
 
-/// Splits a candidate into the groups its lines form when cut at every gap
-/// that no line of the other direction crosses. A gap a crossing line explains,
-/// such as where a thin line fades next to a thick one, stays bridged. With
-/// fewer than two groups, the candidate stays as it is.
-fn split_at_gaps(candidate: Candidate, tolerance: f64, min_crossings: usize) -> Vec<Candidate> {
+/// The groups a candidate's lines form when cut at every gap that no line of
+/// the other direction crosses. A gap a crossing line explains, such as where
+/// a thin line fades next to a thick one, stays bridged. With fewer than two
+/// groups, there are no parts.
+fn split_at_gaps(candidate: &Candidate, tolerance: f64, min_crossings: usize) -> Vec<Candidate> {
     let horizontal = pieces(&candidate.horizontal, &candidate.vertical, tolerance);
     let vertical = pieces(&candidate.vertical, &candidate.horizontal, tolerance);
     if horizontal.len() == candidate.horizontal.len() && vertical.len() == candidate.vertical.len()
     {
-        return vec![candidate];
+        return Vec::new();
     }
     let lines = |pieces: &[(usize, Line)]| -> Vec<Line> {
         pieces.iter().map(|(_, line)| line.clone()).collect()
@@ -168,13 +176,14 @@ fn split_at_gaps(candidate: Candidate, tolerance: f64, min_crossings: usize) -> 
         min_crossings,
     );
     if parts.len() < 2 {
-        return vec![candidate];
+        return Vec::new();
     }
     parts
         .into_iter()
         .map(|(h, v)| Candidate {
             horizontal: rejoin(&candidate.horizontal, &horizontal, &h),
             vertical: rejoin(&candidate.vertical, &vertical, &v),
+            parts: Vec::new(),
         })
         .collect()
 }
@@ -184,6 +193,10 @@ fn split_at_gaps(candidate: Candidate, tolerance: f64, min_crossings: usize) -> 
 fn pieces(lines: &[Line], across: &[Line], tolerance: f64) -> Vec<(usize, Line)> {
     let mut out = Vec::new();
     for (k, line) in lines.iter().enumerate() {
+        if line.gaps.is_empty() {
+            out.push((k, line.clone()));
+            continue;
+        }
         let crossed: Vec<f64> = across
             .iter()
             .filter(|a| lines_cross(line, a, tolerance))
@@ -216,7 +229,8 @@ fn pieces(lines: &[Line], across: &[Line], tolerance: f64) -> Vec<(usize, Line)>
 }
 
 /// The lines of one part, `part` indexing into `pieces`. Pieces of the same
-/// line that stayed together become one line again.
+/// line that stayed together become one line again. Every piece keeps the
+/// curve fitted across the whole joined line.
 fn rejoin(lines: &[Line], pieces: &[(usize, Line)], part: &[usize]) -> Vec<Line> {
     let mut joined: Vec<(usize, Line)> = Vec::new();
     for &i in part {
@@ -353,8 +367,12 @@ mod tests {
             })
             .collect();
         let found = candidates(&horizontal, &joined, 2.0, 3);
-        assert_eq!(found.len(), 2);
-        for (c, ends) in found.iter().zip([(-1.0, 51.0), (99.0, 151.0)]) {
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].vertical.len(), 6);
+        assert_eq!(found[0].vertical[0].gaps, [(51.0, 99.0)]);
+        let parts = &found[0].parts;
+        assert_eq!(parts.len(), 2);
+        for (c, ends) in parts.iter().zip([(-1.0, 51.0), (99.0, 151.0)]) {
             assert_eq!((c.horizontal.len(), c.vertical.len()), (6, 6));
             for l in &c.vertical {
                 assert_eq!((l.start, l.end), ends);
@@ -371,6 +389,35 @@ mod tests {
         let found = candidates(&horizontal, &vertical, 2.0, 3);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].vertical[2].gaps, [(15.0, 25.0)]);
+        assert!(found[0].parts.is_empty());
+    }
+
+    #[test]
+    fn keeps_gaps_that_a_thick_line_explains_on_every_line() {
+        // Every vertical line fades on both sides of one horizontal line, with
+        // enough rows on each side to stand as grids if the lines were cut.
+        let (horizontal, mut vertical) = grid(9, 10.0, 0.0, 0.0);
+        for l in &mut vertical {
+            l.gaps = vec![(32.0, 48.0)];
+        }
+        let found = candidates(&horizontal, &vertical, 2.0, 3);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].parts.is_empty());
+        assert!(found[0].vertical.iter().all(|l| l.gaps.len() == 1));
+    }
+
+    #[test]
+    fn keeps_a_tail_that_would_not_stand_as_a_group() {
+        // A tail past a gap that crosses too few lines to be kept: cutting
+        // there splits nothing, so the line stays whole.
+        let (mut horizontal, mut vertical) = grid(6, 10.0, 0.0, 0.0);
+        vertical[2].end = 80.0;
+        vertical[2].gaps = vec![(55.0, 70.0)];
+        horizontal.push(line(Direction::Horizontal, 75.0, -5.0, 25.0));
+        let found = candidates(&horizontal, &vertical, 2.0, 3);
+        let line = &found[0].vertical[2];
+        assert_eq!((line.start, line.end), (0.0, 80.0));
+        assert!(found[0].parts.is_empty());
     }
 
     #[test]

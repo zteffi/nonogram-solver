@@ -73,6 +73,10 @@ pub(crate) struct Traced {
     pub candidates: Vec<Candidate>,
 }
 
+fn is_grid_sized(c: &Candidate) -> bool {
+    c.horizontal.len() >= MIN_LINES && c.vertical.len() >= MIN_LINES
+}
+
 /// Steps 1 to 3: normalize, keep only lines, trace them, and group them into candidates.
 pub(crate) fn trace(working: &RgbImage) -> Traced {
     let gray = darkest_channel(working);
@@ -84,7 +88,11 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
     let vertical = trace_lines(&masks[1], Direction::Vertical, TRACE);
     let candidates = candidates(&horizontal, &vertical, CROSSING_TOLERANCE, MIN_CROSSINGS)
         .into_iter()
-        .filter(|c| c.horizontal.len() >= MIN_LINES && c.vertical.len() >= MIN_LINES)
+        .map(|mut c| {
+            c.parts.retain(is_grid_sized);
+            c
+        })
+        .filter(is_grid_sized)
         .collect();
     Traced {
         flat,
@@ -110,12 +118,26 @@ pub fn detect(
         imageops::FilterType::Triangle,
     );
     let traced = trace(&working);
-    // Step 4: check each candidate's structure.
-    let results: Vec<Result<Lattice, Reason>> = traced
-        .candidates
-        .iter()
-        .map(|c| find_lattice(c, &traced.flat, STRUCTURE))
-        .collect();
+    // Step 4: check each candidate's structure. A candidate that fails is
+    // replaced by its parts, if any of them passes.
+    let mut results: Vec<(&Candidate, Result<Lattice, Reason>)> = Vec::new();
+    for c in &traced.candidates {
+        let whole = find_lattice(c, &traced.flat, STRUCTURE);
+        if whole.is_ok() {
+            results.push((c, whole));
+            continue;
+        }
+        let parts: Vec<_> = c
+            .parts
+            .iter()
+            .map(|p| (p, find_lattice(p, &traced.flat, STRUCTURE)))
+            .collect();
+        if parts.iter().any(|(_, r)| r.is_ok()) {
+            results.extend(parts);
+        } else {
+            results.push((c, whole));
+        }
+    }
 
     if let Some(debug) = debug.as_deref_mut() {
         debug.add("flattened", gray_to_rgb(&traced.flat));
@@ -127,13 +149,11 @@ pub fn detect(
     // The largest lattice wins. With none, the largest candidate's failure explains why.
     let best = results
         .iter()
-        .filter_map(|r| r.as_ref().ok())
+        .filter_map(|(_, r)| r.as_ref().ok())
         .max_by_key(|l| l.grid_width * l.grid_height);
     let Some(best) = best else {
-        let reason = traced
-            .candidates
+        let reason = results
             .iter()
-            .zip(&results)
             .max_by_key(|(c, _)| c.horizontal.len() + c.vertical.len())
             .map_or(Reason::NoGrid, |(_, r)| {
                 *r.as_ref().expect_err("no lattice passed")
@@ -297,15 +317,52 @@ mod tests {
     #[test]
     fn splits_stacked_puzzles_joined_across_the_gap() {
         let (page, _, _) = stacked_puzzles();
-        let sizes: Vec<(usize, usize)> = trace(&page)
-            .candidates
-            .iter()
-            .map(|c| (c.horizontal.len(), c.vertical.len()))
-            .collect();
-        // Both puzzles as they were traced, then each one on its own: 3 + 10 + 1
-        // and 6 + 15 + 1 horizontal lines, 3 + 20 + 1 vertical ones each.
-        assert!(sizes.contains(&(14, 24)), "{sizes:?}");
-        assert!(sizes.contains(&(22, 24)), "{sizes:?}");
+        let traced = trace(&page);
+        // Both puzzles traced as one candidate, which has each one on its own
+        // as parts: 3 + 10 + 1 and 6 + 15 + 1 horizontal lines, 3 + 20 + 1
+        // vertical ones each.
+        let sizes = |cs: &[Candidate]| -> Vec<(usize, usize)> {
+            cs.iter()
+                .map(|c| (c.horizontal.len(), c.vertical.len()))
+                .collect()
+        };
+        assert_eq!(traced.candidates.len(), 1);
+        let whole = &traced.candidates[0];
+        assert_eq!((whole.horizontal.len(), whole.vertical.len()), (36, 44));
+        let parts = sizes(&whole.parts);
+        assert!(parts.contains(&(14, 24)), "{parts:?}");
+        assert!(parts.contains(&(22, 24)), "{parts:?}");
+    }
+
+    /// One puzzle with a full-width band of background color across the
+    /// `row`-th line's row of cells, like a crease or glare that breaks
+    /// every column line there. The tracer bridges it.
+    fn puzzle_with_a_band(row: usize) -> RgbImage {
+        let sketch = Sketch::new((20, 15), (6, 3));
+        let mut image = sketch.draw();
+        let (x0, y) = sketch.at(row, 0);
+        let (x1, _) = sketch.at(row, 3 + 20);
+        for y in y + 4..y + 12 {
+            for x in x0 - 5..x1 + 5 {
+                image.put_pixel(x as u32, y as u32, Rgb([245, 245, 240]));
+            }
+        }
+        image
+    }
+
+    #[test]
+    fn keeps_a_puzzle_whole_when_a_band_breaks_its_lines() {
+        // Just below a thick line, and inside a row of cells.
+        for row in [11, 8] {
+            let lattice = detect(&puzzle_with_a_band(row), None).unwrap();
+            assert_eq!(lattice.orientation, Orientation::Upright, "row {row}");
+            assert_eq!(
+                (lattice.grid_width, lattice.grid_height),
+                (20, 15),
+                "row {row}"
+            );
+            assert_eq!((lattice.top_depth, lattice.left_depth), (6, 3), "row {row}");
+        }
     }
 
     #[test]
