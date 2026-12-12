@@ -90,6 +90,10 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
         .into_iter()
         .map(|mut c| {
             c.parts.retain(is_grid_sized);
+            // A lone part is a fragment of the candidate, not another puzzle.
+            if c.parts.len() < 2 {
+                c.parts.clear();
+            }
             c
         })
         .filter(is_grid_sized)
@@ -119,11 +123,13 @@ pub fn detect(
     );
     let traced = trace(&working);
     // Step 4: check each candidate's structure. A candidate that fails is
-    // replaced by its parts, if any of them passes.
+    // replaced by its parts, if any of them passes (unless it is cut off).
     let mut results: Vec<(&Candidate, Result<Lattice, Reason>)> = Vec::new();
     for c in &traced.candidates {
         let whole = find_lattice(c, &traced.flat, STRUCTURE);
-        if whole.is_ok() {
+        // A cut-off puzzle is reported as such, not replaced by the part of it
+        // that stops short of the edge.
+        if whole.is_ok() || whole == Err(Reason::CutOffAtEdge) {
             results.push((c, whole));
             continue;
         }
@@ -337,8 +343,11 @@ mod tests {
     /// One puzzle with a full-width band of background color across the
     /// `row`-th line's row of cells, like a crease or glare that breaks
     /// every column line there. The tracer bridges it.
-    fn puzzle_with_a_band(row: usize) -> RgbImage {
-        let sketch = Sketch::new((20, 15), (6, 3));
+    fn puzzle_with_a_band(row: usize, canvas_height: u32) -> RgbImage {
+        let sketch = Sketch {
+            canvas: (1000, canvas_height),
+            ..Sketch::new((20, 15), (6, 3))
+        };
         let mut image = sketch.draw();
         let (x0, y) = sketch.at(row, 0);
         let (x1, _) = sketch.at(row, 3 + 20);
@@ -354,7 +363,7 @@ mod tests {
     fn keeps_a_puzzle_whole_when_a_band_breaks_its_lines() {
         // Just below a thick line, and inside a row of cells.
         for row in [11, 8] {
-            let lattice = detect(&puzzle_with_a_band(row), None).unwrap();
+            let lattice = detect(&puzzle_with_a_band(row, 800), None).unwrap();
             assert_eq!(lattice.orientation, Orientation::Upright, "row {row}");
             assert_eq!(
                 (lattice.grid_width, lattice.grid_height),
@@ -363,6 +372,28 @@ mod tests {
             );
             assert_eq!((lattice.top_depth, lattice.left_depth), (6, 3), "row {row}");
         }
+    }
+
+    #[test]
+    fn reports_a_cut_off_puzzle_with_a_band_across_it() {
+        // The puzzle runs into the bottom edge: the part above the band
+        // doesn't, but it is no puzzle of its own.
+        for height in [450, 520] {
+            assert_eq!(
+                detect(&puzzle_with_a_band(11, height), None),
+                Err(NoPuzzleFound(Reason::CutOffAtEdge)),
+                "canvas height {height}"
+            );
+        }
+    }
+
+    #[test]
+    fn gives_no_parts_when_only_one_would_be_a_grid() {
+        // Below the lower of the puzzle's thick lines, the band leaves a
+        // fragment too small to be a grid and one that is large enough.
+        let traced = trace(&puzzle_with_a_band(16, 800));
+        assert_eq!(traced.candidates.len(), 1);
+        assert!(traced.candidates[0].parts.is_empty());
     }
 
     #[test]
