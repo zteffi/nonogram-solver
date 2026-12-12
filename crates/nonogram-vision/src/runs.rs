@@ -179,4 +179,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn keeps_a_slanted_line_without_thickening_it() {
+        // A 1-pixel line falling 1 pixel every 5, with a 2-pixel gap at x = 50.
+        // It steps where the slanted walks don't, so their closed gaps would
+        // fall beside the line.
+        let mask = GrayImage::from_fn(100, 40, |x, y| {
+            let on = y == 10 + x / 5 && !(50..52).contains(&x);
+            Luma([if on { INK } else { 0 }])
+        });
+        let kept = keep_lines(&mask, Direction::Horizontal, &[0.0, 0.2], 3, 24);
+        for (x, y, _) in mask.enumerate_pixels() {
+            assert_eq!(is_ink(&kept, x, y), is_ink(&mask, x, y), "pixel ({x}, {y})");
+        }
+    }
 }

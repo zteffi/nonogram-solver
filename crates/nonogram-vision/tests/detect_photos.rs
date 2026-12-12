@@ -121,6 +121,21 @@ fn photo_turned_10_degrees() {
 }
 
 #[test]
+fn booklet_puzzle_14_turned_gives_no_wrong_grid() {
+    // Turned, the last block of rows loses some of its faint thin lines and
+    // would read as 3 cells. Not finding the puzzle is fine; a wrong size isn't.
+    let turned = rotate_about_center(
+        &photo("booklet-puzzle-14"),
+        (-10.0f32).to_radians(),
+        Interpolation::Bilinear,
+        Border::Constant(Rgb([110, 80, 60])),
+    );
+    if let Ok(lattice) = detect(&turned, None) {
+        assert_eq!(summary(&lattice), (Orientation::Upright, 30, 30, 7, 8));
+    }
+}
+
+#[test]
 fn puzzle_cut_off_at_the_bottom_of_the_photo() {
     // The lower half of the page holds only puzzle 10, which runs off the photo.
     let full = photo("magazine-puzzle-09");

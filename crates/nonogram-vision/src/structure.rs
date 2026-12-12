@@ -175,6 +175,9 @@ fn midpoint(line: &Line) -> Point {
     line.point_at((line.start + line.end) / 2.0)
 }
 
+/// How much bigger or smaller a short end block's cells may be than its neighbor's.
+const MAX_SHORT_PITCH_RATIO: f64 = 1.4;
+
 /// Checks the clue strips and the empty corner, then fills in every crossing.
 fn build(candidate: &Candidate, grid: &Grid, flat: &GrayImage) -> Result<Lattice, Reason> {
     // How far the grid's lines run past each border, in grid cells, and the
@@ -213,6 +216,25 @@ fn build(candidate: &Candidate, grid: &Grid, flat: &GrayImage) -> Result<Lattice
         || (bottom && short_last(grid.rows))
         || (left && short_first(grid.columns))
         || (right && short_last(grid.columns))
+    {
+        return Err(Reason::NoFiveCellRhythm);
+    }
+    // The short block on the far side must have cells about as big as its
+    // neighbor's; otherwise lines inside it were missed and it was miscounted.
+    let off_pitch = |chain: &Chain, last: bool| {
+        let n = chain.cells.len();
+        if n < 2 {
+            return false;
+        }
+        let (end, next) = if last { (n - 1, n - 2) } else { (0, 1) };
+        let ratio = chain.pitches[end] / chain.pitches[next];
+        chain.cells[end] < 5
+            && !(1.0 / MAX_SHORT_PITCH_RATIO..=MAX_SHORT_PITCH_RATIO).contains(&ratio)
+    };
+    if (top && off_pitch(grid.rows, true))
+        || (bottom && off_pitch(grid.rows, false))
+        || (left && off_pitch(grid.columns, true))
+        || (right && off_pitch(grid.columns, false))
     {
         return Err(Reason::NoFiveCellRhythm);
     }

@@ -470,6 +470,47 @@ mod tests {
         }
     }
 
+    /// `sketch` with these thin row lines of the grid painted over between the
+    /// column lines, as if they were too faint to find. Rows count from the grid's top.
+    fn without_rows(sketch: Sketch, rows: &[usize]) -> RgbImage {
+        let mut image = sketch.draw();
+        let (top, left) = sketch.depths;
+        for &row in rows {
+            for column in 0..left + sketch.grid.0 {
+                let (x0, y) = sketch.at(top + row, column);
+                let x1 = sketch.at(top + row, column + 1).0;
+                for x in x0 + 4..x1 - 4 {
+                    for y in y - 2..y + 2 {
+                        image.put_pixel(x as u32, y as u32, Rgb([245, 245, 240]));
+                    }
+                }
+            }
+        }
+        image
+    }
+
+    #[test]
+    fn rejects_a_last_block_that_reads_short_because_lines_are_missing() {
+        let sketch = Sketch {
+            canvas: (1000, 900),
+            ..Sketch::new((15, 15), (4, 3))
+        };
+        // With rows 11 and 13 gone, the last block's gaps span 2, 2 and 1 cells,
+        // so it reads as 3 cells of 40 pixels next to blocks of 24-pixel cells.
+        let found = detect(&without_rows(sketch, &[11, 13]), None);
+        assert_eq!(
+            found.map(|l| (l.grid_width, l.grid_height)),
+            Err(NoPuzzleFound(Reason::NoFiveCellRhythm))
+        );
+        // A last block printed short keeps its pitch, and is found.
+        let short = Sketch {
+            grid: (15, 13),
+            ..sketch
+        };
+        let lattice = detect(&short.draw(), None).unwrap();
+        assert_eq!((lattice.grid_width, lattice.grid_height), (15, 13));
+    }
+
     #[test]
     fn rejects_a_blank_page() {
         let blank = RgbImage::from_pixel(800, 600, Rgb([240, 240, 240]));
