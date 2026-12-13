@@ -87,7 +87,7 @@ A finger that hides the middle of a thick line can split it into pieces too shor
 - **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. A lone units `0` (no tens digit) is invalid too. It reads as an empty cell with confidence 0, so its line is marked doubtful. Numbers below a threshold are marked doubtful. The default is 0.99, tuned in Plan 3 (see `training/reports/accuracy.md`). On held-out photos the reader gets 1,636 of 1,651 numbers right (99.1%) over 8 photos. The weakest is `gray-booklet-puzzle-18` at 387 of 400 (96.75%), whose font no other photo has. At 0.99, 14 of the 15 misreads get a `?`. The other has confidence 0.999.
 - **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned, so a line's numbers fill the strip's last cells without gaps. When they don't, or when any empty cell's own confidence is below the threshold, every number in the line is marked doubtful. A line with no numbers then becomes `0?`.
 
-**Training data is thin.** The eleven fixture photos with clue files hold 2,229 clue numbers, but only 82 have two digits: tens digit `2` appears 3 times and units digit `0` 20 times. The gray-booklet font appears in a single photo. Two measures address this:
+**Training data is thin.** The 13 fixture photos with clue files hold 2,455 clue numbers, but only 87 have two digits: tens digit `2` appears 3 times and units digit `0` 23 times. The gray-booklet font appears in a single photo. Two measures address this:
 
 - **Synthesis:** training cuts digit glyphs out of real crops, from single-digit numbers and by splitting two-digit numbers at their narrowest ink column. It pairs them on empty cells from the same photo into new two-digit patches for every number from 10 to 45. Random shifts, scaling, rotation, blur, contrast changes and noise augment every patch, real or synthetic.
 - **More photos:** after the pipeline works, you photograph more puzzles, especially ones with many two-digit clues and more gray-booklet pages, then retrain.
@@ -176,6 +176,6 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 
 ## Open questions
 
-- Does this publisher print `0` for an empty line, or leave the strip blank? None of the eleven fixture puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
+- Does this publisher print `0` for an empty line, or leave the strip blank? None of the 13 fixture puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
 
 **Resolved in Plan 2:** 32×32 patches are big enough. The smallest clue cells, in the 30×45 gray-booklet puzzle, measure about 40×39 pixels in the photo, and two-digit clues stay legible after the warp.

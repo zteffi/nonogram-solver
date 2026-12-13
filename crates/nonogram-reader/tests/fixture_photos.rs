@@ -56,6 +56,16 @@ fn reads_booklet_puzzle_05() {
 }
 
 #[test]
+fn reads_booklet_puzzle_07() {
+    check("booklet-puzzle-07");
+}
+
+#[test]
+fn reads_booklet_puzzle_08() {
+    check("booklet-puzzle-08");
+}
+
+#[test]
 fn reads_booklet_puzzle_14() {
     check("booklet-puzzle-14");
 }
