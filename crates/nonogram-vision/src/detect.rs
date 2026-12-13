@@ -27,7 +27,8 @@ const MIN_RUN: u32 = 24;
 const TILTS: [f64; 7] = [-15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0];
 const TRACE: TraceSettings = TraceSettings {
     min_segment: 30.0,
-    max_thickness: 9.0,
+    // A close-up's thick lines reach about 11 pixels.
+    max_thickness: 14.0,
     max_gap: 30.0,
     max_rms_error: 1.0,
     min_line: 150.0,

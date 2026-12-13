@@ -40,6 +40,17 @@ fn booklet_puzzle_05() {
 }
 
 #[test]
+fn booklet_puzzle_07() {
+    // A close-up: its thick lines are about 11 pixels wide in the working image.
+    check("booklet-puzzle-07", (25, 20, 5, 5));
+}
+
+#[test]
+fn booklet_puzzle_08() {
+    check("booklet-puzzle-08", (20, 20, 4, 4));
+}
+
+#[test]
 fn booklet_puzzle_14() {
     check("booklet-puzzle-14", (30, 30, 7, 8));
 }
