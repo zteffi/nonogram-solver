@@ -37,9 +37,9 @@ There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphon
 | Crate | Responsibility |
 |---|---|
 | `nonogram-core` | `Clues`, `Solution`, the clues file format, clue checks, and the `nonogrid` wrapper |
-| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); draws the overlay |
-| `nonogram-reader` | Clue-cell crop → number and confidence score. `ClueReader::new(onnx)` receives the model as bytes. `read_cell` reads one patch and `read_clues(columns, rows, threshold)` reads a whole lattice into a `ClueFile`. `decode`, `assemble_line`, `assemble_clues` and `place_clues` are the steps in between, and `DEFAULT_THRESHOLD` is the shipped threshold |
-| `nonogram` | Facade: `solve_photo(bytes, clue_override) -> Report` and `render_overlay(photo, report) -> Image` |
+| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); draws the overlay with `fill_cells` and `outline_cell` |
+| `nonogram-reader` | Clue-cell crop → number and confidence score. `ClueReader::new(onnx)` receives the model as bytes. `read_cell` reads one patch, `read_cells` reads every clue cell and keeps each reading, `number_slots` gives where each number sits, and `read_clues(columns, rows, threshold)` reads a whole lattice into a `ClueFile`. `decode`, `assemble_line`, `assemble_clues` and `place_clues` are the steps in between, and `DEFAULT_THRESHOLD` is the shipped threshold |
+| `nonogram` | Facade: `solve_photo(photo, clue_override) -> Result<Report, PhotoError>`, `render_overlay(photo, report)` returning JPEG bytes, and `clue_file_text(report)` for the draft clues file. The report types are `Report`, `Puzzle`, `Clue`, `Outcome` and `PhotoError` |
 | `nonogram-cli` | The `nonogram` binary |
 
 The Python training code lives in `training/`. The trained model goes in `models/clue-reader.onnx` and is committed.
@@ -126,7 +126,7 @@ columns
 1. Someone types the clue files for the first 2–3 photos.
 2. `nonogram export-crops photo.jpg clues.txt --out dataset/` matches the detected cells to the typed clues and saves labeled crops.
 3. Train the first model.
-4. For each new photo, `nonogram read-clues photo.jpg` prints a draft clues file with doubtful numbers marked. Correct it, check that `nonogram solve-clues` finds exactly one solution, and feed it back into step 2. From Plan 4 on, `nonogram solve` writes the same draft.
+4. For each new photo, `nonogram read-clues photo.jpg` prints a draft clues file with doubtful numbers marked. Correct it, check that `nonogram solve-clues` finds exactly one solution, and feed it back into step 2. `nonogram solve photo.jpg` writes the same draft, and `nonogram solve photo.jpg --clues corrected.txt` solves the corrected one.
 
 The dataset lives in the git-ignored `dataset/` folder, one subfolder per photo. Each holds the photo's 32×32 PNG patches and a `labels.csv` of `path,label` rows, where `label` is the number or `-` for an empty cell. `export-crops` refuses a clues file that still has `?` marks, since its labels aren't checked yet.
 
@@ -158,7 +158,8 @@ Split training and validation data by photo, never by crop, so crops from one ph
 - **Clue fixtures:** transcribed clue files for the sample puzzles. Each must solve to exactly one solution, which also proves the transcription is right.
 - **Detection golden tests:** for each fixture photo, the expected grid size, clue-strip depths and orientation.
 - **Synthetic puzzles:** drawn lattices test each detection step and each rejection reason without photos.
-- **End to end:** photo → `Unique` solution equal to the fixture's solution.
+- **End to end:** `crates/nonogram/tests/photos.rs` sends every fixture photo through `solve_photo` to its fixture's solution. A turned photo does the same.
+- **Overlay:** pixel checks in `crates/nonogram-vision/src/overlay.rs` and `crates/nonogram/tests/overlay.rs` confirm the filled cells and the doubtful-clue outlines.
 - **Reader accuracy:** a script reports accuracy per number on held-out photos.
 - **Fixture-photo reader test:** `crates/nonogram-reader/tests/fixture_photos.rs` runs the committed model on every fixture photo. It must read at least 98% of lines exactly.
 
