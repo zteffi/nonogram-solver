@@ -60,6 +60,11 @@ impl Lattice {
         }
     }
 
+    /// Every line crossing, row by row, as `Lattice::new` takes them.
+    pub fn points(&self) -> &[Point] {
+        &self.points
+    }
+
     /// Where horizontal line `row` crosses vertical line `column`.
     pub fn point(&self, row: usize, column: usize) -> Point {
         let columns = self.left_depth + self.grid_width + 1;
@@ -152,6 +157,21 @@ mod tests {
             })
             .collect();
         Lattice::new(Orientation::Upright, (2, 1), (1, 1), points)
+    }
+
+    #[test]
+    fn points_are_listed_row_by_row() {
+        let points = (0..3)
+            .flat_map(|r| {
+                (0..3).map(move |c| Point {
+                    x: c as f64,
+                    y: r as f64,
+                })
+            })
+            .collect();
+        let lattice = Lattice::new(Orientation::Upright, (1, 1), (1, 1), points);
+        assert_eq!(lattice.points().len(), 9);
+        assert_eq!(lattice.points()[5], lattice.point(1, 2));
     }
 
     #[test]
