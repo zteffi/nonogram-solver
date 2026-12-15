@@ -98,9 +98,9 @@ A finger that hides the middle of a thick line can split it into pieces too shor
 - **Solving:** `solve` returns `Unique`, `NoSolution` or `Multiple`, and stops at the second solution. Clues that fail a check return `NoSolution` without running the solver.
 - **No timeout in v1.** Printed puzzles solve in well under a second. The Android app must still call `solve` off the UI thread.
 
-## Drawing the solution *(not yet reviewed)*
+## Drawing the solution
 
-`render_overlay` fills each solved cell's quad on the original photo with a translucent dark color. It outlines doubtful clue cells in red. Because the quads come from the lattice in photo coordinates, the overlay follows page curvature.
+`render_overlay` draws on the upright photo, after its EXIF orientation is applied, and returns a JPEG at quality 90. When the clues have exactly one solution, it fills each solved cell's quad with translucent blue, `RGB(0, 80, 240)` at 50% opacity, so the solution stands out from printed ink and from cells filled in with pen. It outlines each doubtful clue cell in opaque red, `RGB(255, 0, 0)`, centered on the cell's edges and 8% of the clue cells' shorter side wide, at least 2 pixels. When the clues have no solution or more than one, it fills no cells: the red outlines and the draft clues file show where to look. Because the quads come from the lattice in photo coordinates, the overlay follows page curvature.
 
 ## Training data and the clues file
 
@@ -134,13 +134,13 @@ Split training and validation data by photo, never by crop, so crops from one ph
 
 ## Error handling and the report
 
-- **Errors:** `ImageDecode`, `NoPuzzleFound(reason)` and `ModelLoad`.
+- **Errors:** `ImageDecode`, `NoPuzzleFound(reason)` and `ModelLoad`. With an override clues file, also `BadClues` when it doesn't parse, and `CluesDontFit` when its size differs from the detected grid.
 - **Report:** everything else is a `Report`:
   - the lattice summary;
   - every clue with its confidence and doubtful flag;
   - the check failures;
   - the solve outcome.
-- **The command-line tool** writes the overlay and a clues file with `?` marks. It accepts `--clues fixed.txt` to re-solve with your corrections and skip the reader.
+- **The command-line tool:** `nonogram solve photo.jpg` prints the grid, as `solve-clues` does, and writes two files into `--out DIR`, the current directory by default: `<photo name>.clues.txt`, the draft clues file with `?` marks, and `<photo name>.solved.jpg`, the overlay. It never overwrites an existing draft, since the draft may hold your corrections. `--clues fixed.txt` solves your corrected file instead, skips the reader, and writes only the overlay.
 - **Exit codes:**
 
   | Code | Meaning |
@@ -171,7 +171,7 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 1. **Plan 1, core and solver:** the workspace, `nonogram-core`, and `nonogram solve-clues`. Planned in `docs/superpowers/plans/2026-11-16-plan-1-core-and-solver.md`.
 2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
 3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline with synthetic two-digit patches, the ONNX export, `nonogram-reader` on `tract`, `nonogram read-clues`, and a leave-one-photo-out accuracy report. Planned in `docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md`.
-4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`.
+4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`. Planned in `docs/superpowers/plans/2026-12-15-plan-4-end-to-end.md`.
 5. **After v1:** BoltFFI bindings and the Android app.
 
 ## Open questions
