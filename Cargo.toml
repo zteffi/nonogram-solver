@@ -11,6 +11,7 @@ publish = false
 nonogram-core = { path = "crates/nonogram-core" }
 nonogram-vision = { path = "crates/nonogram-vision" }
 nonogram-reader = { path = "crates/nonogram-reader" }
+nonogram = { path = "crates/nonogram" }
 # solve.rs depends on how this version's search stops early.
 nonogrid = { version = "=0.7.3", default-features = false }
 thiserror = "2.0"
