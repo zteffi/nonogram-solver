@@ -52,6 +52,11 @@ fn prints_the_grid_and_writes_the_draft_and_the_overlay() {
     );
     let draft = fs::read_to_string(out.join("magazine-puzzle-31.clues.txt")).unwrap();
     assert!(draft.starts_with("# Drafted from "), "{draft}");
+    let header = draft.lines().next().unwrap();
+    assert!(
+        header.contains(&format!("--out {}", path_str(&out))),
+        "{header}"
+    );
     let expected = fs::read_to_string(clues("magazine-puzzle-31")).unwrap();
     assert_eq!(
         ClueFile::parse(&draft).unwrap().clues,
@@ -71,6 +76,11 @@ fn never_overwrites_a_draft() {
     let output = run(&[&photo("magazine-puzzle-31"), "--out", path_str(&out)]);
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("--clues"), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains(&format!("--out {}", path_str(&out))),
+        "{}",
+        stderr(&output)
+    );
     assert_eq!(fs::read_to_string(&draft).unwrap(), "# my corrections\n");
     assert!(!out.join("magazine-puzzle-31.solved.jpg").exists());
 }
@@ -141,4 +151,25 @@ fn exits_1_for_a_file_that_is_not_a_photo() {
     let out = fresh_dir("solve-not-a-photo");
     let output = run(&[&clues("magazine-puzzle-31"), "--out", path_str(&out)]);
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn reports_a_bad_clues_file_under_its_own_path() {
+    let out = fresh_dir("solve-bad-clues");
+    fs::create_dir_all(&out).unwrap();
+    let bad = out.join("bad.txt");
+    fs::write(&bad, "rows\nx\n").unwrap();
+    let output = run(&[
+        &photo("magazine-puzzle-31"),
+        "--clues",
+        path_str(&bad),
+        "--out",
+        path_str(&out),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(
+        message.starts_with(&format!("error: {}: ", path_str(&bad))),
+        "{message}"
+    );
 }

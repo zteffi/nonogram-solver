@@ -1,10 +1,6 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{fs, io::Write, path::Path, process::ExitCode};
 
-use nonogram::{Outcome, Report, clue_file_text, render_overlay, solve_photo};
+use nonogram::{Outcome, PhotoError, Report, clue_file_text, render_overlay, solve_photo};
 use nonogram_core::Solution;
 
 use crate::{EXIT_BAD_INPUT, EXIT_CHECK_FAILED, EXIT_MULTIPLE, EXIT_NO_SOLUTION, grid_text};
@@ -18,11 +14,17 @@ pub fn solve(photo: &Path, clues: Option<&Path>, out: &Path, wide: bool) -> Exit
         out.join(name)
     };
     let draft = named(".clues.txt");
+    // Keeps a non-default --out in the commands we suggest.
+    let out_flag = if out == Path::new(".") {
+        String::new()
+    } else {
+        format!(" --out {}", out.display())
+    };
     let overlay = named(".solved.jpg");
 
     if clues.is_none() && draft.exists() {
         eprintln!(
-            "error: {} already exists and may hold your corrections; solve with it: nonogram solve {} --clues {}",
+            "error: {} already exists and may hold your corrections; solve with it: nonogram solve {} --clues {}{out_flag}",
             draft.display(),
             photo.display(),
             draft.display()
@@ -43,6 +45,11 @@ pub fn solve(photo: &Path, clues: Option<&Path>, out: &Path, wide: bool) -> Exit
 
     let report = match solve_photo(&bytes, text.as_deref()) {
         Ok(report) => report,
+        Err(PhotoError::BadClues(message)) => {
+            let path = clues.unwrap_or(photo);
+            eprintln!("error: {}: {message}", path.display());
+            return ExitCode::from(EXIT_BAD_INPUT);
+        }
         Err(err) => {
             eprintln!("error: {}: {err}", photo.display());
             return ExitCode::from(EXIT_BAD_INPUT);
@@ -62,11 +69,11 @@ pub fn solve(photo: &Path, clues: Option<&Path>, out: &Path, wide: bool) -> Exit
     }
     if clues.is_none() {
         let header = format!(
-            "# Drafted from {}. Check every number marked ?, then solve again with --clues {}.\n",
+            "# Drafted from {}. Check every number marked ?, then solve again with --clues {}{out_flag}.\n",
             photo.display(),
             draft.display()
         );
-        if !write(&draft, (header + &clue_file_text(&report)).as_bytes()) {
+        if !write_new(&draft, (header + &clue_file_text(&report)).as_bytes()) {
             return ExitCode::from(EXIT_BAD_INPUT);
         }
     }
@@ -82,8 +89,22 @@ fn read<T>(result: std::io::Result<T>, path: &Path) -> Result<T, ()> {
 }
 
 /// Writes a file and reports it on stderr; false when the write failed.
-fn write(path: &PathBuf, bytes: &[u8]) -> bool {
-    match fs::write(path, bytes) {
+fn write(path: &Path, bytes: &[u8]) -> bool {
+    report_write(fs::write(path, bytes), path)
+}
+
+/// Like `write`, but fails rather than overwrite an existing file.
+fn write_new(path: &Path, bytes: &[u8]) -> bool {
+    let result = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(bytes));
+    report_write(result, path)
+}
+
+fn report_write(result: std::io::Result<()>, path: &Path) -> bool {
+    match result {
         Ok(()) => {
             eprintln!("wrote {}", path.display());
             true

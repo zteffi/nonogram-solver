@@ -268,3 +268,16 @@ fn the_draft_holds_the_read_clues() {
         ClueFile::parse(&clues("magazine-puzzle-31")).unwrap().clues
     );
 }
+
+#[test]
+fn an_override_line_with_more_clues_than_cells_has_no_slot() {
+    let text = puzzle_31_clues_with_first_row("1 1 1 1 1 1");
+    let report = solve_photo(&photo("magazine-puzzle-31"), Some(&text)).unwrap();
+    let row0: Vec<&Clue> = report
+        .clues
+        .iter()
+        .filter(|c| c.axis == Axis::Row && c.line == 0)
+        .collect();
+    assert_eq!(row0.len(), 6);
+    assert!(row0.iter().all(|c| c.slot.is_none()), "{row0:?}");
+}
