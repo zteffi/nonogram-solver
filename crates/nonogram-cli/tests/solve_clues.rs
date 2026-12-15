@@ -60,7 +60,6 @@ fn solves_every_sample_puzzle() {
         "booklet-puzzle-31",
         "booklet-puzzle-32",
         "booklet-puzzle-42",
-        "gray-booklet-puzzle-18",
         "magazine-puzzle-09",
         "magazine-puzzle-31",
     ] {

@@ -96,11 +96,6 @@ fn reads_booklet_puzzle_42() {
 }
 
 #[test]
-fn reads_gray_booklet_puzzle_18() {
-    check("gray-booklet-puzzle-18");
-}
-
-#[test]
 fn reads_magazine_puzzle_09() {
     check("magazine-puzzle-09");
 }

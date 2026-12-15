@@ -13,7 +13,7 @@ There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphon
 - **Layouts:** There are three:
   - the *Maľované krížovky* magazine: two puzzles per page, a round number badge, dotted clue lines and condensed bold digits, sometimes printed in red ink;
   - a booklet with a V-shaped page header and a large italic puzzle number: usually one puzzle per page, though some pages hold two, and regular sans-serif digits. Some pages print clue cells narrower than grid cells, 0.84–0.88 of the grid pitch in puzzles 31 and 32;
-  - a gray-framed booklet: very large grids, a gray clue background, and some puzzles printed rotated 90°.
+  - a gray-framed booklet: very large grids, a gray clue background, and some puzzles printed rotated 90°. The booklet is no longer available for new photos, so its one photo is out of the fixtures for now.
 - **Grid sizes:** from 30×15 to 30×45, 15 to 45 cells per side, not always square. A thick line marks every 5th cell. The clue strips are 3 to 11 cells deep.
 - **Clue cells:** each clue number sits in its own cell of the clue lattice and has one or two digits. The largest seen is 24.
 - **Photo problems:** page curvature near the spine, perspective, fingers covering cells, out-of-focus areas, shadows, EXIF rotation, and Pixel Ultra HDR JPEGs.
@@ -87,10 +87,10 @@ A finger that hides the middle of a thick line can split it into pieces too shor
 - **Confidence:** the product of the two heads' top probabilities. A tens digit without a units digit is invalid. It reads as that single digit with confidence 0, so the user sees what the model saw. A lone units `0` (no tens digit) is invalid too. It reads as an empty cell with confidence 0, so its line is marked doubtful. Numbers below a threshold are marked doubtful. The default is 0.99, tuned in Plan 3 (see `training/reports/accuracy.md`). On held-out photos the reader gets 1,636 of 1,651 numbers right (99.1%) over 8 photos. The weakest is `gray-booklet-puzzle-18` at 387 of 400 (96.75%), whose font no other photo has. At 0.99, 14 of the 15 misreads get a `?`. The other has confidence 0.999.
 - **Assembling lines:** row clues are right-aligned in their strip, and column clues are bottom-aligned, so a line's numbers fill the strip's last cells without gaps. When they don't, or when any empty cell's own confidence is below the threshold, every number in the line is marked doubtful. A line with no numbers then becomes `0?`.
 
-**Training data is thin.** The 13 fixture photos with clue files hold 2,455 clue numbers, but only 87 have two digits: tens digit `2` appears 3 times and units digit `0` 23 times. The gray-booklet font appears in a single photo. Two measures address this:
+**Training data is thin.** The 12 fixture photos with clue files hold 2,055 clue numbers, but only 75 have two digits: none has tens digit `2`, and units digit `0` appears 21 times. Two measures address this:
 
 - **Synthesis:** training cuts digit glyphs out of real crops, from single-digit numbers and by splitting two-digit numbers at their narrowest ink column. It pairs them on empty cells from the same photo into new two-digit patches for every number from 10 to 45. Random shifts, scaling, rotation, blur, contrast changes and noise augment every patch, real or synthetic.
-- **More photos:** after the pipeline works, you photograph more puzzles, especially ones with many two-digit clues and more gray-booklet pages, then retrain.
+- **More photos:** after the pipeline works, you photograph more puzzles, especially ones with many two-digit clues, then retrain.
 
 ## Checks and solving (`nonogram-core`)
 

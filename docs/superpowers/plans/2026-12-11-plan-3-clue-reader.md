@@ -1048,7 +1048,7 @@ This task needs a person with the puzzle books and a phone. Agents stop before i
 
 - [ ] **Step 1: Take the photos**
 
-Photograph at least six more puzzles. Include at least two gray-booklet pages and puzzles with many two-digit clues, especially numbers from 20 to 45. While you look, check for a line with no filled cells: does the publisher print `0` or leave the strip blank? That's the spec's open question.
+Photograph at least six more puzzles. Include puzzles with many two-digit clues, especially numbers from 20 to 45. While you look, check for a line with no filled cells: does the publisher print `0` or leave the strip blank? That's the spec's open question.
 
 - [ ] **Step 2: Strip GPS and add each photo**
 

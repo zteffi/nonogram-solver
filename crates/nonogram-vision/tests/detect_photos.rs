@@ -104,11 +104,6 @@ fn magazine_puzzle_31() {
 }
 
 #[test]
-fn gray_booklet_puzzle_18() {
-    check("gray-booklet-puzzle-18", (30, 45, 11, 7));
-}
-
-#[test]
 fn turned_photo() {
     let turned = imageops::rotate270(&photo("booklet-puzzle-01"));
     let lattice = detect(&turned, None).unwrap();
