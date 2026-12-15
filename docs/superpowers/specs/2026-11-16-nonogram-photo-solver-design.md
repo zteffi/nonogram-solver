@@ -27,7 +27,7 @@ There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphon
 | Image processing | `imageproc` + `image` + `nalgebra` | Pure Rust, so it builds for Android with `cargo-ndk` and no native dependencies |
 | Clue reader | Small CNN trained in PyTorch, exported to ONNX, run with `tract` | One fixed font needs only a tiny model. `tract` is pure Rust |
 | Solver | `nonogrid` 0.7.3 (MIT), default features off | Rust and fast on 30×30 puzzles. Its own search can miss solutions, so `solve.rs` wraps it in a branching search that finds a second solution whenever one exists |
-| Misread clues | Report them and let the user correct them | The future Android app gets a tap-to-fix screen from the same report |
+| Misread clues | Report them and let the user correct them | The CLI's draft clues file takes the corrections. The Android app stops with an error instead: see `2026-12-15-hints-and-android-app-design.md` |
 | Training labels | Clue files, bootstrapped | The first files are typed by hand. After that, the model drafts them and you correct its mistakes |
 | Android bindings | BoltFFI (`boltffi pack android`), added after v1 | It generates the Kotlin bindings and the per-ABI `.so` files in one step |
 | Fallback | The `opencv` crate, for a single operation only | Only if one operation proves too hard in pure Rust |
@@ -173,7 +173,7 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
 3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline with synthetic two-digit patches, the ONNX export, `nonogram-reader` on `tract`, `nonogram read-clues`, and a leave-one-photo-out accuracy report. Planned in `docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md`.
 4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`. Planned in `docs/superpowers/plans/2026-12-15-plan-4-end-to-end.md`.
-5. **After v1:** BoltFFI bindings and the Android app.
+5. **Phase 5, hints and the Android app:** partly solved pages, hints and corrections, and the app on BoltFFI. Designed in `2026-12-15-hints-and-android-app-design.md`, in three plans: Plan 5, partly solved pages; Plan 6, hints; Plan 7, the Android app.
 
 ## Open questions
 

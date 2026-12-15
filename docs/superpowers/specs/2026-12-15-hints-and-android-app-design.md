@@ -1,0 +1,197 @@
+# Hints and the Android app: design
+
+**Status:** Brainstormed on 2026-12-15. This is Phase 5 of the roadmap in `2026-11-16-nonogram-photo-solver-design.md`, which this document extends. Read that spec first: everything here builds on its crates, detection steps, clues file and overlay.
+
+## Intent
+
+The app is for one person, the owner of this repository, using a Pixel phone. They're partway through a puzzle from the magazine or the booklet, they're stuck, and they want one step, not the answer. They photograph the page and the app either:
+
+- shows a **correction**, when something they filled or dotted is wrong; or
+- shows a **hint**: one cell they can fill next, and why.
+
+Today the tool only works on blank puzzles. A pen-filled cell breaks detection, so a half-solved page, the very page this app is for, fails with `NoPuzzleFound(NoFiveCellRhythm)`. `~/Downloads/03.jpg` (booklet puzzle 3, partly solved, with dots for known-empty cells) is the motivating photo.
+
+## Goals
+
+- Detection finds the grid on partly solved pages: pen fills, dots and crosses, ink spilling over cell borders.
+- The tool reads each grid cell from the photo as filled, dotted or blank.
+- Given the clues and the page, it returns exactly one of: a correction, a hint, "solved", or an error.
+- A desktop command, `nonogram hint`, does all of this before any app exists.
+- An Android app on the owner's Pixel does the same from a photo, built on this machine.
+
+## Non-goals
+
+- Showing the full solution in the app. The owner asked for one step at a time.
+- Fixing misread clues in the app. There's no tap-to-fix screen: this replaces the original spec's "Misread clues" decision for the app. The CLI keeps its draft clues file and `--clues`.
+- Typing in clues by hand, saving puzzles, history, or progress between photos.
+- Any phone other than the owner's Pixel, any ABI other than `arm64-v8a`, any store release.
+- An in-app camera.
+
+## Anti-goals
+
+- **A hint built on a mistake.** If any mark on the page is wrong, the app shows the correction, never a hint.
+- **A false correction.** Telling the owner to erase a correct cell is worse than missing a hint. When the reader isn't sure of a cell, it counts as blank (see "Reading the marks").
+- **A hint that gives away more than one step,** or one they couldn't have worked out from the page, without saying so.
+- **Detection that gets worse on clean pages.** All 12 current fixture photos must still detect and solve exactly as they do today.
+
+## Decisions
+
+"Owner" marks what the owner decided in the conversation. "Call" marks a choice Claude made, either proposed in the conversation or made while writing this up. The owner reviews the calls when approving this document.
+
+| Topic | Decision | By |
+|---|---|---|
+| Bindings | BoltFFI | Owner |
+| Who it's for | The owner only, on a Pixel | Owner |
+| Build machine | This Fedora machine | Owner |
+| Result when the page is wrong | A correction instead of a hint | Owner |
+| What a hint is | One cell that follows from a single row or column, given the page | Call, from three options the owner saw |
+| Hint kind | A cell to fill. When line logic finds only blank cells, a cell to dot. When it finds nothing, any unfilled cell of the solution, labeled as not a logical step | Owner (fill), call (fallbacks) |
+| Unsure clue | Stop with an error showing the doubtful clues outlined in red | Owner |
+| Result look | Drawn on the owner's own photo (mockup A) | Owner |
+| Corrections | Every wrong cell is marked, not just the first | Call |
+| Detection approach | Mark wide ink blobs as covered, and let lines bridge long gaps only through covered ground | Owner chose the recommendation |
+| Reading cells | Measure ink in each straightened cell; no training | Owner chose the recommendation |
+| Line solver | Our own, in `nonogram-core` | Call |
+| FFI surface | One call per photo | Call |
+| App stack | Kotlin, Jetpack Compose, system camera intent and photo picker | Call |
+
+## Approaches considered
+
+**Finding the grid when cells are filled in.**
+
+- *Chosen: covered ground.* Before tracing, find every blob of ink wider than a printed line and mark it as covered. A line may cross a long gap only where the gap lies in covered ground. This targets the known cause of the failure (below) and leaves detection on clean pages as strict as it is now.
+- *Rejected: rebuild from the survivors.* Keep only the outer frame and the thick 5th-cell lines and interpolate every thin line by even spacing. Simpler, but it throws away the thin lines that follow page curvature near the spine, which the current lattice relies on.
+
+**Reading what's in each grid cell.**
+
+- *Chosen: measure the ink.* Warp each grid cell to a fixed square, then measure how much of its middle is dark and where. Nothing to train; a handful of partly solved photos is enough to tune and test it.
+- *Rejected for now: a small classifier,* like the clue reader. It would cope with messier marks, but it needs hundreds of labeled cells from partly solved photos that don't exist yet. It stays the fallback if measuring falls short on the fixtures.
+
+## Why detection fails today
+
+On `03.jpg`, the traced-line mask keeps the pen fills as thick bands. The tracer drops ink wider than its line-width limit, and it bridges gaps of at most 30 pixels between pieces of one line. A fill several cells long leaves gaps far longer than that. When pieces do get joined, pieces of different lines can be joined to each other. Two of the four thick lines in each direction are lost, so the structure check fails with `NoFiveCellRhythm`. The clue strips are untouched: once the lattice is found, clue reading works as it does today.
+
+## Detection on partly solved pages (`nonogram-vision`)
+
+Add a step between "keep only lines" and "trace each line" in the original spec's detection:
+
+1. **Find covered ground.** In the thresholded image, mark every connected blob of ink that is wider than a printed line in both directions, plus a small margin around it. Printed lines, digits and dots stay unmarked.
+2. **Bridge only through cover.** The tracer keeps its current 30-pixel limit for gaps in open paper. A longer gap may be bridged only when the gap lies within covered ground, and only along the piece's own fitted curve. Pieces of different lines can't meet inside a fill unless the curve leads there.
+3. **Measure lines outside cover.** Thickness, which decides thin versus thick lines, is measured only on the stretches outside covered ground.
+
+The structure checks and the lattice fill-in stay as they are. A thin line that's entirely hidden is interpolated, as the original spec already does for fingers.
+
+How much of a grid may be filled before detection gives up is left to the builder. The goal is the partly solved fixtures (see Testing). A page detection can't handle must fail with `NoPuzzleFound`, never with a wrong lattice.
+
+## Reading the marks (`nonogram-vision`)
+
+`read_marks(photo, lattice) -> Vec<Mark>` returns one mark per grid cell, row by row:
+
+- `Filled`: most of the cell's middle is dark.
+- `Dotted`: a small blob of ink near the middle, and little else. A cross (✕) also counts as `Dotted`: both mean "known empty".
+- `Blank`: neither.
+
+Measure inside the cell's middle, away from its borders, so printed lines and ink that spills over from a neighbor don't count. The exact thresholds come from the fixtures. When a cell's measurements fall between thresholds, it reads as `Blank`. That way an unsure cell can cause a redundant hint but never a false correction.
+
+**Marks file.** The expected marks for a fixture photo are stored as text, one line per grid row:
+
+```text
+# Anything after `#` is a comment. Blank lines are ignored.
+....##....
+xxxx##xx..
+..........
+```
+
+`#` is filled, `x` is dotted or crossed, `.` is blank. `nonogram read-marks photo.jpg` prints the marks it reads in this format. As with clues, you correct a draft instead of typing every cell.
+
+## Hints (`nonogram-core` and `nonogram`)
+
+### Line solver
+
+`nonogram-core` gets a line solver. For one row or column, given its clue numbers and each cell's known state (filled, empty or unknown), it finds the cells that every valid placement of the clue numbers agrees on. A line with no valid placement is a contradiction. The standard dynamic-programming method fits. `nonogrid` doesn't expose one, and this one must explain itself.
+
+### Check and hint
+
+`check_page(clues, solution, marks) -> Verdict`, where `solution` is the unique solution. It works in this order:
+
+1. **Correction.** Every cell marked `Filled` that's empty in the solution, and every cell marked `Dotted` that's filled in it, is wrong. If any is, return `Correction` with all of them.
+2. **Solved.** If every filled cell of the solution is marked `Filled`, return `Solved`. Dots on the rest aren't required.
+3. **Hint.** Treat `Filled` marks as filled, `Dotted` marks as empty and `Blank` as unknown. For each row, then each column, run the line solver and collect the cells it proves that the page doesn't show yet.
+   - If any line proves a cell filled, pick the line that proves the most new filled cells. On a tie, pick the first row from the top, then the first column from the left. Within the line, pick the first proven cell. Return a `Hint` to fill it, naming the line.
+   - Otherwise, if any line proves a cell empty, choose the same way and return a hint to dot it.
+   - Otherwise, return a hint for the first unfilled cell of the solution, flagged as not a logical step.
+
+The hint uses one pass of single-line logic only, so each hint is something the owner can see from one row or column.
+
+### Facade
+
+`check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds the verdict, a caption, and the overlay as JPEG bytes:
+
+- `Correction { cells }`: a red ✕ on each wrong cell. The caption reads "Erase the marked cells."
+- `Hint { axis, line, cell, kind, logical }`: the hint's row or column tinted with translucent blue, and the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." When `logical` is false: "No single row or column gives the next step. This cell is filled in the solution."
+- `Solved`: no marks. The caption reads "Solved."
+- `Unreadable { clues }`: when any clue is doubtful. The doubtful clue cells are outlined in red, as `render_overlay` does today. The caption reads "Couldn't read the outlined clues. Retake the photo."
+- `NoSingleSolution`: when the reader is sure of every clue but the clues have no solution or more than one. No marks. The caption reads "These clues don't have a single solution. Retake the photo."
+
+`NoPuzzleFound` and the other `PhotoError`s stay errors: there's no lattice to draw on.
+
+The overlay is drawn on the upright photo and keeps its full resolution, so the owner can zoom in on a 30×30 grid. Colors, opacity and outline widths follow the original spec's "Drawing the solution".
+
+The CLI gets `nonogram hint PHOTO [--out DIR]`. It prints the caption, writes `<photo name>.hint.jpg`, and exits 0 for a hint or solved, 6 for a correction, and 1 for errors, including `Unreadable` and `NoSingleSolution`. The builder may adjust the codes, but a correction must be distinguishable from a hint.
+
+## Android
+
+### Bindings
+
+A new crate, `crates/nonogram-ffi`, exports `check_photo` and the types it returns through BoltFFI. `boltffi pack android` generates the Kotlin bindings and `libnonogram_ffi.so` for `arm64-v8a`. The model stays embedded in the library, as it is today.
+
+Only `check_photo` crosses the boundary. `solve_photo`, `render_overlay` and `clue_file_text` stay Rust-only, so a hand-edited `Report` can't reach them from Kotlin. Before the bindings, make `Puzzle::lattice()` crate-private, since `Lattice` has `usize` fields BoltFFI can't carry. The original spec asks to check that BoltFFI supports every exported type. Do that first, with a spike if needed, and flatten whatever it can't carry.
+
+### App
+
+- **Stack:** Kotlin, Jetpack Compose, one activity. `minSdk` and `targetSdk` are the builder's choice, as long as the owner's Pixel runs it.
+- **Location:** `android/` at the repository root, a Gradle project. Building it runs `boltffi pack android` first, then Gradle.
+- **Screens:**
+  1. *Start:* **Take photo**, which opens the system camera through an intent, and **Pick from gallery**, the system photo picker.
+  2. *Working:* a spinner. `check_photo` runs off the main thread.
+  3. *Result:* the overlay JPEG, pinch-to-zoom, the caption below it, and **Take another photo**.
+  4. *Error:* the message for `NoPuzzleFound` and other errors, with **Take another photo**.
+- Nothing is saved between photos. The camera writes to a temporary file that the app deletes afterward.
+- **Speed:** the result should appear within about 3 seconds of taking the photo on the Pixel. Measure it. If it's much slower, look first at decoding the photo twice and at building the model on every call.
+
+### Tooling on this machine
+
+None of the Android tools are installed yet: no Android SDK, NDK, `cargo-ndk`, Gradle or `adb`, and `ANDROID_HOME` is unset. `boltffi` and the Rust target `aarch64-linux-android` are installed. The Android plan starts with installing the command-line tools, the SDK platform, the build tools, the NDK and `cargo-ndk`, and with a check that a trivial app installs on the Pixel over `adb`. Android Studio is optional.
+
+## Testing
+
+- **Clean fixtures don't regress.** Every current fixture photo still detects with the same lattice and solves to its solution, and `read_marks` reads every cell `Blank`.
+- **Partly solved fixtures.** New photos in `fixtures/partly-solved/`, each with its clues file and its marks file. Detection, `read_marks` and `check_page` are tested against them. `03.jpg` is the first.
+- **The owner takes the photos.** At least 5 partly solved pages, from both the magazine and the booklet, covering:
+  - fills that spill over cell borders and cover parts of thick lines;
+  - dots and crosses;
+  - at least one page with a wrong fill and one with a wrong dot;
+  - one page with almost nothing filled, and one about half filled.
+
+  Strip GPS from each photo as the original spec's Privacy section describes. This is a human task, and it comes first in the detection plan.
+- **Line solver:** unit tests on hand-made lines, including contradictions, plus a property test against brute-force enumeration on short lines, like the existing `solve_matches_brute_force`.
+- **`check_page`:** unit tests for each verdict, the hint tie-breaks, and both fallbacks, on small hand-made puzzles.
+- **Overlay:** pixel checks for the ✕, the tinted line, the hint cell and the dot.
+- **App:** a manual check on the Pixel with each partly solved fixture photo shown on a screen or printed. No automated UI tests.
+
+## Plans
+
+Three plans, in this order. Each one leaves the repository working.
+
+1. **Plan 5, partly solved pages:** the owner's fixture photos, the covered-ground detection, `read_marks`, the marks file and `nonogram read-marks`.
+2. **Plan 6, hints:** the line solver, `check_page`, `check_photo` with its overlay, and `nonogram hint`.
+3. **Plan 7, the Android app:** the tooling on this machine, `crates/nonogram-ffi`, and the app.
+
+## Left to the builder
+
+- The covered-ground width threshold, its margin, and the longest gap a covered bridge may span.
+- The `read_marks` thresholds, the patch size, and how large "the middle" of a cell is.
+- The marks file parser's error messages, following the clues file's.
+- Exact type and field names, as long as they carry what this document lists and stay FFI-friendly.
+- The `nonogram hint` exit codes, within the rule above.
+- `minSdk`, `targetSdk`, and how the Gradle build calls `boltffi pack android`.
