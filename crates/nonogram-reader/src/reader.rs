@@ -148,13 +148,15 @@ impl ClueReader {
         rows: &[Vec<GrayImage>],
         threshold: f32,
     ) -> ClueFile {
-        let read = |lines: &[Vec<GrayImage>]| -> Vec<Vec<CellReading>> {
-            lines
-                .iter()
-                .map(|line| line.iter().map(|patch| self.read_cell(patch)).collect())
-                .collect()
-        };
-        assemble_clues(&read(columns), &read(rows), threshold)
+        assemble_clues(&self.read_cells(columns), &self.read_cells(rows), threshold)
+    }
+
+    /// Reads every patch, one reading per patch, line by line.
+    pub fn read_cells(&self, lines: &[Vec<GrayImage>]) -> Vec<Vec<CellReading>> {
+        lines
+            .iter()
+            .map(|line| line.iter().map(|patch| self.read_cell(patch)).collect())
+            .collect()
     }
 }
 
@@ -163,6 +165,15 @@ mod tests {
     use super::*;
 
     const MODEL: &[u8] = include_bytes!("../../../models/clue-reader.onnx");
+
+    #[test]
+    fn reads_cells_line_by_line() {
+        let reader = ClueReader::new(MODEL).unwrap();
+        let blank = GrayImage::from_pixel(32, 32, Luma([230]));
+        let read = reader.read_cells(&[vec![blank.clone(); 3], vec![blank; 2]]);
+        assert_eq!(read.iter().map(Vec::len).collect::<Vec<_>>(), vec![3, 2]);
+        assert!(read.iter().flatten().all(|cell| cell.number.is_none()));
+    }
 
     #[test]
     fn decodes_a_two_digit_number() {

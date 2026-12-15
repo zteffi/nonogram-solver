@@ -8,6 +8,17 @@ pub struct CellReading {
     pub confidence: f32,
 }
 
+/// The indices of the cells that hold a number, in order. A cell read as `0`
+/// holds none.
+pub fn number_slots(cells: &[CellReading]) -> Vec<usize> {
+    cells
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| matches!(cell.number, Some(number) if number != 0))
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// Returns a line's clues in cell order and the indices of the doubtful ones.
 ///
 /// Numbers are doubtful on their own when below `threshold`. If they don't
@@ -27,7 +38,10 @@ pub fn assemble_line(cells: &[CellReading], threshold: f32) -> (Vec<u32>, Vec<us
             _ => *cell,
         })
         .collect();
-    let numbers: Vec<u32> = cells.iter().filter_map(|cell| cell.number).collect();
+    let numbers: Vec<u32> = number_slots(&cells)
+        .into_iter()
+        .filter_map(|slot| cells[slot].number)
+        .collect();
     let count = numbers.len();
     let tail_start = cells.len() - count;
     let packed = cells[tail_start..].iter().all(|cell| cell.number.is_some())
@@ -107,6 +121,12 @@ mod tests {
             number: None,
             confidence,
         }
+    }
+
+    #[test]
+    fn number_slots_skip_empty_and_zero_cells() {
+        let cells = [empty(0.99), n(3, 0.99), n(0, 0.99), n(12, 0.5)];
+        assert_eq!(number_slots(&cells), vec![1, 3]);
     }
 
     #[test]
