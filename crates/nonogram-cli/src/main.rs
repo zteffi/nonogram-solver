@@ -5,7 +5,7 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
-use nonogram_core::{ClueFile, SolveOutcome, check, solve};
+use nonogram_core::{ClueFile, Solution, SolveOutcome, check, solve};
 use nonogram_reader::DEFAULT_THRESHOLD;
 use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect, mosaic};
 
@@ -42,6 +42,9 @@ enum Command {
     SolveClues {
         /// Path to the clues file.
         path: PathBuf,
+        /// Print each cell as two characters, so the grid looks square in a terminal.
+        #[arg(long)]
+        wide: bool,
     },
     /// Find the puzzle in a photo and print its size.
     Detect {
@@ -73,7 +76,7 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::SolveClues { path } => solve_clues(&path),
+        Command::SolveClues { path, wide } => solve_clues(&path, wide),
         Command::Detect { photo, debug_dir } => detect_puzzle(&photo, debug_dir.as_deref()),
         Command::ExportCrops { photo, clues, out } => {
             export_crops::export_crops(&photo, &clues, &out)
@@ -141,7 +144,18 @@ fn describe(lattice: &Lattice) -> String {
     )
 }
 
-fn solve_clues(path: &Path) -> ExitCode {
+fn solve_clues(path: &Path, wide: bool) -> ExitCode {
+    let grid = |solution: &Solution| {
+        let ascii = solution.to_ascii();
+        if wide {
+            ascii
+                .chars()
+                .flat_map(|c| if c == '\n' { vec![c] } else { vec![c, c] })
+                .collect()
+        } else {
+            ascii
+        }
+    };
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) => {
@@ -173,7 +187,7 @@ fn solve_clues(path: &Path) -> ExitCode {
 
     match solve(&file.clues) {
         SolveOutcome::Unique(solution) => {
-            print!("{}", solution.to_ascii());
+            print!("{}", grid(&solution));
             ExitCode::SUCCESS
         }
         SolveOutcome::NoSolution => {
@@ -182,7 +196,7 @@ fn solve_clues(path: &Path) -> ExitCode {
         }
         SolveOutcome::Multiple(first, second) => {
             eprintln!("more than one solution: at least one clue is wrong");
-            print!("{}\n{}", first.to_ascii(), second.to_ascii());
+            print!("{}\n{}", grid(&first), grid(&second));
             ExitCode::from(EXIT_MULTIPLE)
         }
     }

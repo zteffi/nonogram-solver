@@ -20,6 +20,23 @@ fn prints_the_grid_of_a_unique_puzzle() {
 }
 
 #[test]
+fn prints_each_cell_twice_with_wide() {
+    let output = Command::new(env!("CARGO_BIN_EXE_nonogram"))
+        .args([
+            "solve-clues",
+            "--wide",
+            &format!("{FIXTURES}/letter-a-5x5.txt"),
+        ])
+        .output()
+        .expect("the nonogram binary runs");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "..######..\n##......##\n##########\n##......##\n##......##\n"
+    );
+}
+
+#[test]
 fn exits_5_for_an_ambiguous_puzzle() {
     let output = run("ambiguous-2x2.txt");
     assert_eq!(output.status.code(), Some(5));
