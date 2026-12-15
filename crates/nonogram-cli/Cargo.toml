@@ -10,6 +10,7 @@ name = "nonogram"
 path = "src/main.rs"
 
 [dependencies]
+nonogram.workspace = true
 nonogram-core.workspace = true
 nonogram-vision.workspace = true
 nonogram-reader.workspace = true

@@ -12,6 +12,7 @@ use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect
 mod export_crops;
 mod photo_file;
 mod read_clues;
+mod solve;
 
 /// Exit codes, so scripts can tell failures apart. clap uses 2 for usage errors.
 const EXIT_BAD_INPUT: u8 = 1;
@@ -42,6 +43,20 @@ enum Command {
     SolveClues {
         /// Path to the clues file.
         path: PathBuf,
+        /// Print each cell as two characters, so the grid looks square in a terminal.
+        #[arg(long)]
+        wide: bool,
+    },
+    /// Solve the puzzle in a photo: print the grid, and write a draft clues file and the photo with the solution drawn on it.
+    Solve {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Solve this corrected clues file instead of reading the photo's clues.
+        #[arg(long)]
+        clues: Option<PathBuf>,
+        /// Directory to write `<photo name>.clues.txt` and `<photo name>.solved.jpg` into.
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
         /// Print each cell as two characters, so the grid looks square in a terminal.
         #[arg(long)]
         wide: bool,
@@ -77,6 +92,12 @@ enum Command {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::SolveClues { path, wide } => solve_clues(&path, wide),
+        Command::Solve {
+            photo,
+            clues,
+            out,
+            wide,
+        } => solve::solve(&photo, clues.as_deref(), &out, wide),
         Command::Detect { photo, debug_dir } => detect_puzzle(&photo, debug_dir.as_deref()),
         Command::ExportCrops { photo, clues, out } => {
             export_crops::export_crops(&photo, &clues, &out)
@@ -144,18 +165,20 @@ fn describe(lattice: &Lattice) -> String {
     )
 }
 
+/// The solution as ASCII, each cell doubled when `wide`.
+fn grid_text(solution: &Solution, wide: bool) -> String {
+    let ascii = solution.to_ascii();
+    if wide {
+        ascii
+            .chars()
+            .flat_map(|c| if c == '\n' { vec![c] } else { vec![c, c] })
+            .collect()
+    } else {
+        ascii
+    }
+}
+
 fn solve_clues(path: &Path, wide: bool) -> ExitCode {
-    let grid = |solution: &Solution| {
-        let ascii = solution.to_ascii();
-        if wide {
-            ascii
-                .chars()
-                .flat_map(|c| if c == '\n' { vec![c] } else { vec![c, c] })
-                .collect()
-        } else {
-            ascii
-        }
-    };
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) => {
@@ -187,7 +210,7 @@ fn solve_clues(path: &Path, wide: bool) -> ExitCode {
 
     match solve(&file.clues) {
         SolveOutcome::Unique(solution) => {
-            print!("{}", grid(&solution));
+            print!("{}", grid_text(&solution, wide));
             ExitCode::SUCCESS
         }
         SolveOutcome::NoSolution => {
@@ -196,7 +219,7 @@ fn solve_clues(path: &Path, wide: bool) -> ExitCode {
         }
         SolveOutcome::Multiple(first, second) => {
             eprintln!("more than one solution: at least one clue is wrong");
-            print!("{}\n{}", grid(&first), grid(&second));
+            print!("{}\n{}", grid_text(&first, wide), grid_text(&second, wide));
             ExitCode::from(EXIT_MULTIPLE)
         }
     }
