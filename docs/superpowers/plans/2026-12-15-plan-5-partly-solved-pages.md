@@ -41,7 +41,7 @@
 **Interfaces:**
 - Produces: the photos and `README.md`, which every later task reads. `<name>` is `<layout>-puzzle-<NN>`, as in `fixtures/photos/`, where `<layout>` is `booklet` or `magazine`. Later photos of the same puzzle get `-b`, `-c` and so on, in the order they were taken.
 
-**Status, 2026-12-16:** Steps 1 to 4 are done, except the deliberately wrong cells. The owner supplied 12 Pixel photos of booklet puzzles 31, 32 and 36, plus `03.jpg`, all in blue or black pen. `README.md` lists them. Puzzles 31 and 32 already had clues files, and puzzle 36 got one with a blank photo, `fixtures/photos/booklet-puzzle-36.jpg`, so Task 3 only needs booklet puzzle 3's. What's still missing from the list below: a magazine page, crosses (the owner uses dots), and the deliberately wrong cells. Ask the owner for the wrong cells before Task 7, and fill in `README.md`'s last column. Task 5's synthetic tests cover crosses.
+**Status, 2026-12-16:** Steps 1 to 4 are done, except the deliberately wrong cells. The owner supplied 12 Pixel photos of booklet puzzles 31, 32 and 36, plus `03.jpg`, all in blue or black pen. `README.md` lists them. Puzzles 31 and 32 already had clues files, and puzzle 36 got one with a blank photo, `fixtures/photos/booklet-puzzle-36.jpg`, so Task 3 only needs booklet puzzle 3's. What's missing from the list below: a magazine page and crosses (the owner uses dots). The owner reports that puzzles 31 and 32 have mistakes but doesn't know where, so Task 7 locates them and fills in `README.md`'s last column. Task 5's synthetic tests cover crosses.
 
 - [x] **Step 1 (owner): Take the photos.**
 
@@ -464,7 +464,7 @@ Name each threshold as a constant with a one-line reason.
 - [ ] **Step 1: Draft each marks file.**
   Run: `cargo run --release -p nonogram-cli -- read-marks fixtures/partly-solved/<name>.jpg --debug-image /tmp/claude-1000/plan5-marks/<name>.jpg > fixtures/partly-solved/<name>.marks.txt`
 
-- [ ] **Step 2: Check each draft against the photo.** View the debug image next to the photo, row by row, zooming into crops, and fix every cell the reader got wrong. Then check each file against its solution: every `#` must be filled in the solution and every `x` must be empty in it, except the deliberate mistakes in `README.md`. Each disagreement is either a misread, so fix the file, or a mistake the owner didn't list, so ask the owner. These files are ground truth: edit them by what's on the paper, never to match the reader.
+- [ ] **Step 2: Check each draft against the photo.** View the debug image next to the photo, row by row, zooming into crops, and fix every cell the reader got wrong. Then check each file against its solution: every `#` must be filled in the solution and every `x` must be empty in it, except the deliberate mistakes in `README.md`. Each disagreement is either a misread, so fix the file, or a real mistake on the paper. The owner says puzzles 31 and 32 have mistakes without knowing where, so confirm each suspected one in a zoomed crop of the photo, and check that it persists in that puzzle's later photos. Record every confirmed mistake in `README.md`'s last column, and list them in the task report for the owner to check. These files are ground truth: edit them by what's on the paper, never to match the reader.
 
 - [ ] **Step 3: Write the photo tests.** In `read_marks_photos.rs`, add one test per partly solved photo. It compares `read_marks` with the marks file:
   - no cell reads `Filled` or `Dotted` unless the file has the same mark there, so there are no false marks;
