@@ -1,0 +1,78 @@
+use image::RgbImage;
+use nonogram_vision::{Lattice, Orientation, detect, load_photo};
+
+const PHOTOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/partly-solved");
+
+fn photo(name: &str) -> RgbImage {
+    let bytes = std::fs::read(format!("{PHOTOS}/{name}.jpg")).expect("fixture photo exists");
+    load_photo(&bytes).expect("fixture photo decodes")
+}
+
+fn summary(lattice: &Lattice) -> (Orientation, usize, usize, usize, usize) {
+    (
+        lattice.orientation,
+        lattice.grid_width,
+        lattice.grid_height,
+        lattice.top_depth,
+        lattice.left_depth,
+    )
+}
+
+fn check(name: &str, expected: (usize, usize, usize, usize)) {
+    let lattice = detect(&photo(name), None).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let (w, h, top, left) = expected;
+    assert_eq!(
+        summary(&lattice),
+        (Orientation::Upright, w, h, top, left),
+        "{name}"
+    );
+}
+
+#[test]
+fn booklet_puzzle_03() {
+    // Partly solved: a 14-cell fill along row 6 touches the right frame.
+    check("booklet-puzzle-03", (20, 15, 5, 5));
+}
+
+#[test]
+fn booklet_puzzle_31_d() {
+    // About half filled in hatched blue pen, the bottom rows almost solid.
+    check("booklet-puzzle-31-d", (20, 30, 8, 6));
+}
+
+#[test]
+fn booklet_puzzle_32() {
+    check("booklet-puzzle-32", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_b() {
+    check("booklet-puzzle-32-b", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_c() {
+    check("booklet-puzzle-32-c", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_d() {
+    // A hatched fill hides the left frame over its top third.
+    check("booklet-puzzle-32-d", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_e() {
+    check("booklet-puzzle-32-e", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_f() {
+    // Puzzle 31, partly solved, is cut off at the left edge.
+    check("booklet-puzzle-32-f", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_36() {
+    check("booklet-puzzle-36", (20, 20, 3, 4));
+}

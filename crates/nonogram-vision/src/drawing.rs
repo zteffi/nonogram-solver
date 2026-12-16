@@ -56,6 +56,20 @@ impl Sketch {
         image
     }
 
+    /// Paints grid cell (`row`, `column`) solid black, as with a pen, from
+    /// line to line over both borders. Rows and columns count from the grid's top-left.
+    pub fn fill_cell(&self, image: &mut RgbImage, row: usize, column: usize) {
+        let (top, left) = self.depths;
+        let (x0, y0) = self.at(top + row, left + column);
+        let (x1, y1) = self.at(top + row + 1, left + column + 1);
+        // Thick lines reach 3 pixels past their position.
+        draw_filled_rect_mut(
+            image,
+            Rect::at(x0 - 3, y0 - 3).of_size((x1 - x0 + 7) as u32, (y1 - y0 + 7) as u32),
+            Rgb([0, 0, 0]),
+        );
+    }
+
     /// Draws the puzzle onto `image`, ignoring `canvas`, so several puzzles can share a page.
     pub fn draw_on(&self, image: &mut RgbImage) {
         let (w, h) = self.grid;

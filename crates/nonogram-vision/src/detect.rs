@@ -2,7 +2,8 @@ use image::{GrayImage, Rgb, RgbImage, imageops};
 use imageproc::drawing::draw_line_segment_mut;
 
 use crate::candidates::{Candidate, candidates};
-use crate::ink::{flatten, threshold};
+use crate::cover::{CoverSettings, find_cover};
+use crate::ink::{INK, flatten, threshold};
 use crate::lattice::{Lattice, Point};
 use crate::lines::{Line, TraceSettings, trace_lines};
 use crate::photo::darkest_channel;
@@ -30,8 +31,24 @@ const TRACE: TraceSettings = TraceSettings {
     // A close-up's thick lines reach about 11 pixels.
     max_thickness: 14.0,
     max_gap: 30.0,
+    // A fill may hide a whole row of 25 cells of 40 pixels.
+    max_covered_gap: 1000.0,
     max_rms_error: 1.0,
     min_line: 150.0,
+};
+pub(crate) const COVER: CoverSettings = CoverSettings {
+    // Several cells of 25 to 50 pixels, so a large fill's middle still sees paper.
+    paper_radius: 160,
+    // Paper brightness changes slowly, so an eighth of the size shows it.
+    paper_scale: 8,
+    // Pen and print are well under half as bright as paper; shadows aren't.
+    dark_ratio: 0.5,
+    // Hatched pen strokes lie up to about 4 pixels apart.
+    close: 2,
+    // A 17-pixel square is wider than the thickest line, TRACE.max_thickness.
+    open: 8,
+    // A fill's ragged edge and spill reach a few pixels past it.
+    margin: 4,
 };
 /// Line ends this close count as crossing.
 const CROSSING_TOLERANCE: f64 = 8.0;
@@ -72,8 +89,10 @@ impl DebugImages {
 pub(crate) struct Traced {
     pub flat: GrayImage,
     pub ink: GrayImage,
-    /// Horizontal and vertical line masks.
+    /// Horizontal and vertical line masks, without covered ground.
     pub masks: [GrayImage; 2],
+    /// Covered ground, such as cells filled in pen.
+    pub cover: GrayImage,
     pub candidates: Vec<Candidate>,
 }
 
@@ -86,11 +105,19 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
     let gray = darkest_channel(working);
     let flat = flatten(&gray, FLATTEN_RADIUS);
     let ink = threshold(&flat, THRESHOLD_RADIUS, THRESHOLD_RATIO);
+    let cover = find_cover(&gray, COVER);
     let slopes = TILTS.map(|degrees: f64| degrees.to_radians().tan());
-    let masks = [Direction::Horizontal, Direction::Vertical]
-        .map(|d| keep_lines(&ink, d, &slopes, MAX_GAP, MIN_RUN));
-    let horizontal = trace_lines(&masks[0], Direction::Horizontal, TRACE);
-    let vertical = trace_lines(&masks[1], Direction::Vertical, TRACE);
+    let masks = [Direction::Horizontal, Direction::Vertical].map(|d| {
+        let mut mask = keep_lines(&ink, d, &slopes, MAX_GAP, MIN_RUN);
+        for (m, c) in mask.pixels_mut().zip(cover.pixels()) {
+            if c.0[0] == INK {
+                m.0[0] = 0;
+            }
+        }
+        mask
+    });
+    let horizontal = trace_lines(&masks[0], Direction::Horizontal, TRACE, &cover);
+    let vertical = trace_lines(&masks[1], Direction::Vertical, TRACE, &cover);
     let candidates = candidates(&horizontal, &vertical, CROSSING_TOLERANCE, MIN_CROSSINGS)
         .into_iter()
         .map(|mut c| {
@@ -107,6 +134,7 @@ pub(crate) fn trace(working: &RgbImage) -> Traced {
         flat,
         ink,
         masks,
+        cover,
         candidates,
     }
 }
@@ -131,7 +159,7 @@ pub fn detect(
     // replaced by its parts, if any of them passes (unless it is cut off).
     let mut results: Vec<(&Candidate, Result<Lattice, Reason>)> = Vec::new();
     for c in &traced.candidates {
-        let whole = find_lattice(c, &traced.flat, STRUCTURE);
+        let whole = find_lattice(c, &traced.flat, &traced.cover, STRUCTURE);
         // A cut-off puzzle is reported as such, not replaced by the part of it
         // that stops short of the edge.
         if whole.is_ok() || whole == Err(Reason::CutOffAtEdge) {
@@ -141,7 +169,7 @@ pub fn detect(
         let parts: Vec<_> = c
             .parts
             .iter()
-            .map(|p| (p, find_lattice(p, &traced.flat, STRUCTURE)))
+            .map(|p| (p, find_lattice(p, &traced.flat, &traced.cover, STRUCTURE)))
             .collect();
         if parts.iter().any(|(_, r)| r.is_ok()) {
             results.extend(parts);
@@ -154,6 +182,7 @@ pub fn detect(
         debug.add("flattened", gray_to_rgb(&traced.flat));
         debug.add("ink", gray_to_rgb(&traced.ink));
         debug.add("lines", masks_to_rgb(&traced.masks));
+        debug.add("covered", draw_cover(&working, &traced.cover));
         debug.add("candidates", draw_candidates(&working, &traced.candidates));
     }
 
@@ -201,6 +230,17 @@ fn faded(working: &RgbImage) -> RgbImage {
     let mut image = working.clone();
     for p in image.pixels_mut() {
         p.0 = p.0.map(|c| c / 2 + 127);
+    }
+    image
+}
+
+/// Covered ground in orange.
+fn draw_cover(working: &RgbImage, cover: &GrayImage) -> RgbImage {
+    let mut image = faded(working);
+    for (p, c) in image.pixels_mut().zip(cover.pixels()) {
+        if c.0[0] == INK {
+            *p = Rgb([240, 140, 0]);
+        }
     }
     image
 }
@@ -513,6 +553,70 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_grid_with_filled_cells() {
+        let mut image = PUZZLE.draw();
+        let filled = (0..5)
+            .map(|column| (0, column))
+            .chain([(4, 4), (4, 5), (5, 4), (5, 5)])
+            .chain((3..8).map(|row| (row, 14)));
+        for (row, column) in filled {
+            PUZZLE.fill_cell(&mut image, row, column);
+        }
+        let lattice = detect(&image, None).unwrap();
+        assert_eq!(
+            (
+                lattice.orientation,
+                lattice.grid_width,
+                lattice.grid_height,
+                lattice.top_depth,
+                lattice.left_depth
+            ),
+            (Orientation::Upright, 15, 10, 4, 3)
+        );
+    }
+
+    #[test]
+    fn places_a_border_hidden_in_part() {
+        let mut image = PUZZLE.draw();
+        for column in 0..5 {
+            PUZZLE.fill_cell(&mut image, 9, column);
+        }
+        let lattice = detect(&image, None).unwrap();
+        for column in 3..=18 {
+            let (x, y) = PUZZLE.at(14, column);
+            let p = lattice.point(14, column);
+            assert!(
+                (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
+                "point (14, {column}) at {p:?}, expected ({x}, {y})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mostly_filled_grid_is_found_or_rejected() {
+        let mut image = PUZZLE.draw();
+        let (width, height) = PUZZLE.grid;
+        for row in 0..height {
+            for column in 0..width {
+                if (row + 2 * column) % 10 != 0 {
+                    PUZZLE.fill_cell(&mut image, row, column);
+                }
+            }
+        }
+        if let Ok(lattice) = detect(&image, None) {
+            assert_eq!(
+                (
+                    lattice.grid_width,
+                    lattice.grid_height,
+                    lattice.top_depth,
+                    lattice.left_depth
+                ),
+                (15, 10, 4, 3)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_a_blank_page() {
         let blank = RgbImage::from_pixel(800, 600, Rgb([240, 240, 240]));
         assert_eq!(detect(&blank, None), Err(NoPuzzleFound(Reason::NoGrid)));
@@ -541,8 +645,9 @@ mod tests {
                 "1-flattened",
                 "2-ink",
                 "3-lines",
-                "4-candidates",
-                "5-lattice"
+                "4-covered",
+                "5-candidates",
+                "6-lattice"
             ]
         );
     }

@@ -39,9 +39,10 @@ fn writes_debug_images() {
         "1-flattened",
         "2-ink",
         "3-lines",
-        "4-candidates",
-        "5-lattice",
-        "6-clue-cells",
+        "4-covered",
+        "5-candidates",
+        "6-lattice",
+        "7-clue-cells",
     ] {
         assert!(
             dir.join(format!("{name}.png")).exists(),

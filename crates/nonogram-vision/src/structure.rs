@@ -7,6 +7,7 @@ use crate::curve::Curve;
 use crate::lattice::{Lattice, Orientation, Point};
 use crate::lines::Line;
 use crate::rhythm::{Chain, RhythmSettings, chains, median};
+use crate::runs::Direction;
 
 /// Why no puzzle was accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,10 +45,11 @@ pub struct StructureSettings {
 }
 
 /// Finds the puzzle's lattice among a candidate's lines, in the coordinates
-/// of `flat`, the flattened working image.
+/// of `flat`, the flattened working image. `cover` marks covered ground.
 pub fn find_lattice(
     candidate: &Candidate,
     flat: &GrayImage,
+    cover: &GrayImage,
     settings: StructureSettings,
 ) -> Result<Lattice, Reason> {
     let (w, h) = (f64::from(flat.width()), f64::from(flat.height()));
@@ -62,12 +64,14 @@ pub fn find_lattice(
         &candidate.horizontal,
         &candidate.vertical,
         flat,
+        cover,
         settings.rhythm,
     );
     let column_chains = chains(
         &candidate.vertical,
         &candidate.horizontal,
         flat,
+        cover,
         settings.rhythm,
     );
     // Try the largest grids first. If none passes, the largest one's failure explains why.
@@ -178,8 +182,40 @@ fn midpoint(line: &Line) -> Point {
 /// How much bigger or smaller a short end block's cells may be than its neighbor's.
 const MAX_SHORT_PITCH_RATIO: f64 = 1.4;
 
+/// Least share of the grid's width or height over which each outer border
+/// must be found. The lattice relies on the borders everywhere, and past the
+/// part found they're only continued from the lines beside them.
+const MIN_BORDER_FOUND: f64 = 0.6;
+
+/// Whether each of the grid's outer borders was found over most of the grid.
+fn borders_found(grid: &Grid) -> bool {
+    let found = |chain: &Chain, across: &Chain| {
+        let (first, last) = (
+            &across.borders[0],
+            &across.borders[across.borders.len() - 1],
+        );
+        [&chain.borders[0], &chain.borders[chain.borders.len() - 1]]
+            .into_iter()
+            .all(|line| {
+                let at = |other: &Line| match line.direction {
+                    Direction::Horizontal => intersection(line, other).x,
+                    Direction::Vertical => intersection(other, line).y,
+                };
+                let (a, b) = (at(first), at(last));
+                let (from, to) = (a.min(b), a.max(b));
+                let share = (line.end.min(to) - line.start.max(from)) / (to - from);
+                share >= MIN_BORDER_FOUND
+            })
+    };
+    found(grid.rows, grid.columns) && found(grid.columns, grid.rows)
+}
+
 /// Checks the clue strips and the empty corner, then fills in every crossing.
 fn build(candidate: &Candidate, grid: &Grid, flat: &GrayImage) -> Result<Lattice, Reason> {
+    // A border hidden for most of its length is no thick line to rely on.
+    if !borders_found(grid) {
+        return Err(Reason::NoFiveCellRhythm);
+    }
     // How far the grid's lines run past each border, in grid cells, and the
     // curve through their ends: the strip's outer edge.
     let mut width = [0.0f64; 4];
@@ -557,24 +593,68 @@ impl<'a> Ruler<'a> {
             // Strip lines are spread evenly between the grid's border and the strip's edge.
             let (depth, edge) = self.before.expect("index is in the strip");
             let t = (before - index) as f64 / depth as f64;
-            return (1.0 - t) * known[0].1.curve.at(position) + t * edge.at(position);
+            return (1.0 - t) * self.known_at(0, position) + t * edge.at(position);
         }
         let cell = index - before;
         let total = self.chain.total();
         if cell > total {
             let (depth, edge) = self.after.expect("index is in the strip");
             let t = (cell - total) as f64 / depth as f64;
-            return (1.0 - t) * known[known.len() - 1].1.curve.at(position) + t * edge.at(position);
+            return (1.0 - t) * self.known_at(known.len() - 1, position) + t * edge.at(position);
         }
-        // Inside the grid, interpolate between the nearest lines found on either side.
+        // Inside the grid, interpolate between the nearest lines found on either
+        // side. A line found only in part, such as beside pen fills, counts
+        // only near where it was found; the borders count everywhere.
+        let reach = self.chain.pitches.iter().copied().fold(0.0, f64::max);
+        let last = known.len() - 1;
+        let usable = |k: usize| {
+            let line = &known[k].1;
+            k == 0 || k == last || (line.start - reach..=line.end + reach).contains(&position)
+        };
         let k = known.partition_point(|(n, _)| *n < cell);
-        let (n1, l1) = &known[k];
-        if *n1 == cell {
-            return l1.curve.at(position);
+        let k1 = (k..=last)
+            .find(|&k| usable(k))
+            .expect("the last border is usable");
+        let n1 = known[k1].0;
+        if n1 == cell {
+            return self.known_at(k1, position);
         }
-        let (n0, l0) = &known[k - 1];
+        let k0 = (0..k)
+            .rev()
+            .find(|&k| usable(k))
+            .expect("the first border is usable");
+        let n0 = known[k0].0;
         let t = (cell - n0) as f64 / (n1 - n0) as f64;
-        (1.0 - t) * l0.curve.at(position) + t * l1.curve.at(position)
+        (1.0 - t) * self.known_at(k0, position) + t * self.known_at(k1, position)
+    }
+
+    /// Known line `k`'s offset at `position`. Past the part of an outer
+    /// border that was found, the border follows the shape of the nearest
+    /// line found there, rather than continuing its own curve.
+    fn known_at(&self, k: usize, position: f64) -> f64 {
+        let known = &self.chain.known;
+        let line = &known[k].1;
+        let found = position.clamp(line.start, line.end);
+        let outer = k == 0 || k == known.len() - 1;
+        if found == position || !outer {
+            return line.curve.at(position);
+        }
+        let spans = |i: &usize| {
+            let guide = &known[*i].1;
+            guide.start <= found.min(position) && guide.end >= found.max(position)
+        };
+        let guide = if k == 0 {
+            (1..known.len()).find(spans)
+        } else {
+            (0..k).rev().find(spans)
+        };
+        match guide {
+            Some(i) => {
+                let guide = &known[i].1.curve;
+                line.curve.at(found) + guide.at(position) - guide.at(found)
+            }
+            None => line.curve.at(position),
+        }
     }
 }
 
@@ -602,7 +682,38 @@ mod tests {
 
     fn lattice_of(image: &RgbImage) -> Result<Lattice, Reason> {
         let traced = trace(image);
-        find_lattice(&traced.candidates[0], &traced.flat, STRUCTURE)
+        find_lattice(
+            &traced.candidates[0],
+            &traced.flat,
+            &traced.cover,
+            STRUCTURE,
+        )
+    }
+
+    #[test]
+    fn needs_each_border_found_over_most_of_the_grid() {
+        let traced = trace(&PUZZLE.draw());
+        let candidate = &traced.candidates[0];
+        let chain = |lines: &[Line], across: &[Line]| {
+            chains(lines, across, &traced.flat, &traced.cover, STRUCTURE.rhythm)
+                .into_iter()
+                .max_by_key(Chain::total)
+                .unwrap()
+        };
+        let columns = chain(&candidate.vertical, &candidate.horizontal);
+        let mut rows = chain(&candidate.horizontal, &candidate.vertical);
+        assert!(borders_found(&Grid {
+            rows: &rows,
+            columns: &columns
+        }));
+        // Keep only the left third of the bottom border, as beside a long fill.
+        let (left, right) = (PUZZLE.at(0, 3).0, PUZZLE.at(0, 18).0);
+        let bottom = rows.borders.last_mut().unwrap();
+        bottom.end = f64::from(left + (right - left) / 3);
+        assert!(!borders_found(&Grid {
+            rows: &rows,
+            columns: &columns
+        }));
     }
 
     fn summary(lattice: &Lattice) -> (Orientation, usize, usize, usize, usize) {

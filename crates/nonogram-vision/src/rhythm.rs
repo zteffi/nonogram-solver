@@ -1,6 +1,7 @@
 use image::GrayImage;
 
 use crate::candidates::{intersection, lines_cross};
+use crate::ink::INK;
 use crate::lines::Line;
 use crate::runs::Direction;
 
@@ -36,11 +37,12 @@ pub struct RhythmSettings {
 /// Finds every run of thick lines among `lines` that borders 5-cell blocks.
 /// One end block may hold fewer than 5 cells, as in a 23-cell-wide grid.
 /// `across` holds the lines of the other direction; `flat` is the
-/// flattened working image, for weighing each line's ink.
+/// flattened working image, for weighing each line's ink outside `cover`.
 pub fn chains(
     lines: &[Line],
     across: &[Line],
     flat: &GrayImage,
+    cover: &GrayImage,
     settings: RhythmSettings,
 ) -> Vec<Chain> {
     let measured = measure(lines, across, settings.crossing_tolerance);
@@ -66,19 +68,30 @@ pub fn chains(
 
     // A line is thick when it carries much more ink than the lines around
     // it. Block borders run the whole grid, so short pieces can't be borders.
-    let weights: Vec<f64> = measured
+    // A line hidden under cover weighs what its neighbors do.
+    let measured_weights: Vec<Option<f64>> = measured
         .iter()
-        .map(|(_, l)| ink_weight(flat, l, (0.2 * pitch).max(1.5)))
+        .map(|(_, l)| ink_weight(flat, cover, l, (0.2 * pitch).max(1.5)))
+        .collect();
+    let around =
+        |k: usize| (k.saturating_sub(4)..(k + 5).min(measured.len())).filter(move |&i| i != k);
+    let weights: Vec<f64> = (0..measured.len())
+        .map(|k| {
+            measured_weights[k].unwrap_or_else(|| {
+                median(
+                    &around(k)
+                        .filter_map(|i| measured_weights[i])
+                        .collect::<Vec<_>>(),
+                )
+            })
+        })
         .collect();
     let longest = measured.iter().map(|(_, l)| l.length()).fold(0.0, f64::max);
     let full_length = |k: usize| measured[k].1.length() >= 0.6 * longest;
     let thick: Vec<usize> = (0..measured.len())
         .filter(|&k| full_length(k))
         .filter(|&k| {
-            let around: Vec<f64> = (k.saturating_sub(4)..(k + 5).min(measured.len()))
-                .filter(|&i| i != k)
-                .map(|i| weights[i])
-                .collect();
+            let around: Vec<f64> = around(k).map(|i| weights[i]).collect();
             weights[k] >= settings.thick_ratio * median(&around)
         })
         .collect();
@@ -195,13 +208,21 @@ fn measure<'a>(lines: &'a [Line], across: &[Line], tolerance: f64) -> Vec<(f64, 
 
 /// Median ink across `line`: at each position, the darkness summed over
 /// `half_width` pixels to either side, where 1.0 is one pixel of full ink.
-fn ink_weight(flat: &GrayImage, line: &Line, half_width: f64) -> f64 {
+/// Positions where the line's center is covered are skipped; with none
+/// left, there's no weight.
+fn ink_weight(flat: &GrayImage, cover: &GrayImage, line: &Line, half_width: f64) -> Option<f64> {
     let (w, h) = (i64::from(flat.width()), i64::from(flat.height()));
+    let inside = |x: i64, y: i64| (0..w).contains(&x) && (0..h).contains(&y);
     let reach = half_width.round() as i64;
     let mut sums = Vec::new();
     let mut position = line.start;
     while position <= line.end {
         let center = line.point_at(position);
+        let (cx, cy) = (center.x.round() as i64, center.y.round() as i64);
+        if inside(cx, cy) && cover.get_pixel(cx as u32, cy as u32).0[0] == INK {
+            position += 2.0;
+            continue;
+        }
         let mut sum = 0.0;
         for d in -reach..=reach {
             let (x, y) = match line.direction {
@@ -209,14 +230,14 @@ fn ink_weight(flat: &GrayImage, line: &Line, half_width: f64) -> f64 {
                 Direction::Vertical => (center.x + d as f64, center.y),
             };
             let (x, y) = (x.round() as i64, y.round() as i64);
-            if (0..w).contains(&x) && (0..h).contains(&y) {
+            if inside(x, y) {
                 sum += f64::from(255 - flat.get_pixel(x as u32, y as u32).0[0]) / 255.0;
             }
         }
         sums.push(sum);
         position += 2.0;
     }
-    median(&sums)
+    (!sums.is_empty()).then(|| median(&sums))
 }
 
 pub fn median(values: &[f64]) -> f64 {
@@ -261,12 +282,14 @@ mod tests {
                 &candidate.horizontal,
                 &candidate.vertical,
                 &traced.flat,
+                &traced.cover,
                 RHYTHM,
             )),
             cells(chains(
                 &candidate.vertical,
                 &candidate.horizontal,
                 &traced.flat,
+                &traced.cover,
                 RHYTHM,
             )),
         )
@@ -291,6 +314,17 @@ mod tests {
             Rgb([245, 245, 240]),
         );
         let (_, columns) = chain_cells(&image);
+        assert_eq!(columns, Some(vec![5, 5, 5]));
+    }
+
+    #[test]
+    fn a_thin_line_along_a_filled_row_stays_thin() {
+        let mut image = PUZZLE.draw();
+        for column in 0..PUZZLE.grid.0 {
+            PUZZLE.fill_cell(&mut image, 2, column);
+        }
+        let (rows, columns) = chain_cells(&image);
+        assert_eq!(rows, Some(vec![5, 5]));
         assert_eq!(columns, Some(vec![5, 5, 5]));
     }
 
