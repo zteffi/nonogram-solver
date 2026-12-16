@@ -12,6 +12,7 @@ use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect
 mod export_crops;
 mod photo_file;
 mod read_clues;
+mod read_marks;
 mod solve;
 
 /// Exit codes, so scripts can tell failures apart. clap uses 2 for usage errors.
@@ -87,6 +88,14 @@ enum Command {
         #[arg(long, default_value_t = DEFAULT_THRESHOLD, value_parser = parse_threshold)]
         threshold: f32,
     },
+    /// Read what's drawn in each grid cell of a photo and print it as a draft marks file.
+    ReadMarks {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Write the photo, upright, with the marks drawn on it. A JPEG, or a PNG if the path ends in .png.
+        #[arg(long)]
+        debug_image: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -103,6 +112,9 @@ fn main() -> ExitCode {
             export_crops::export_crops(&photo, &clues, &out)
         }
         Command::ReadClues { photo, threshold } => read_clues::read_clues(&photo, threshold),
+        Command::ReadMarks { photo, debug_image } => {
+            read_marks::read_marks(&photo, debug_image.as_deref())
+        }
     }
 }
 
