@@ -83,9 +83,11 @@ The structure checks and the lattice fill-in stay as they are. A thin line that'
 
 How much of a grid may be filled before detection gives up is left to the builder. The goal is the partly solved fixtures (see Testing). A page detection can't handle must fail with `NoPuzzleFound`, never with a wrong lattice.
 
+**What was built.** Detection finds 9 of the 13 partly solved photos. Photos 31, 31-b, 31-c and 32-g aren't found yet: hatched fills give patchy cover, so a border or thick line isn't found at full length. They're rejected rather than given a wrong lattice. Fully filled outer rows or columns, and a fill along a whole thick line, are rejected the same way. When a border is hidden over most of its length, the rejection reason reads as `NoFiveCellRhythm`.
+
 ## Reading the marks (`nonogram-vision`)
 
-`read_marks(photo, lattice) -> Vec<Mark>` returns one mark per grid cell, row by row:
+`read_marks(photo, lattice) -> Marks` returns one mark per grid cell, row by row:
 
 - `Filled`: most of the cell's middle is dark.
 - `Dotted`: a small blob of ink near the middle, and little else. A cross (✕) also counts as `Dotted`: both mean "known empty".
@@ -93,16 +95,19 @@ How much of a grid may be filled before detection gives up is left to the builde
 
 Measure inside the cell's middle, away from its borders, so printed lines and ink that spills over from a neighbor don't count. The exact thresholds come from the fixtures. When a cell's measurements fall between thresholds, it reads as `Blank`. That way an unsure cell can cause a redundant hint but never a false correction.
 
+`Mark` and `Marks` live in `nonogram-core`, with the marks file. As built, a dot or a cross reads `Dotted`. A fill reads `Filled` at 0.5 ink or more, or at 0.3 or more when the ink is spread across the cell. When unsure, a cell reads `Blank`. `draw_marks` draws the marks onto a photo.
+
+**The owner's decision on 2026-12-16.** The reader couldn't reach 98% agreement with the marks files without false marks. The owner kept zero false marks and accepted each photo's reached agreement, rounded down, as its test floor (currently 94% to 99%). Misses are safe: a hint may name a cell already marked. A trained classifier stays a possible later step, and the checked marks files are its training data.
+
 **Marks file.** The expected marks for a fixture photo are stored as text, one line per grid row:
 
 ```text
-# Anything after `#` is a comment. Blank lines are ignored.
 ....##....
 xxxx##xx..
 ..........
 ```
 
-`#` is filled, `x` is dotted or crossed, `.` is blank. `nonogram read-marks photo.jpg` prints the marks it reads in this format. As with clues, you correct a draft instead of typing every cell.
+`#` is filled, `x` is dotted or crossed, `.` is blank. Marks files have no comments, since `#` is a filled cell, and blank lines are ignored. `nonogram read-marks photo.jpg` prints the marks it reads in this format; `--debug-image out.jpg` also writes the photo with the marks drawn on it. As with clues, you correct a draft instead of typing every cell.
 
 ## Hints (`nonogram-core` and `nonogram`)
 
@@ -166,7 +171,7 @@ None of the Android tools are installed yet: no Android SDK, NDK, `cargo-ndk`, G
 ## Testing
 
 - **Clean fixtures don't regress.** Every current fixture photo still detects with the same lattice and solves to its solution, and `read_marks` reads every cell `Blank`.
-- **Partly solved fixtures.** New photos in `fixtures/partly-solved/`, each with its clues file and its marks file. Detection, `read_marks` and `check_page` are tested against them. `03.jpg` is the first.
+- **Partly solved fixtures.** New photos in `fixtures/partly-solved/`, each with its clues file and its marks file. Detection, `read_marks` and `check_page` are tested against them. `03.jpg` is the first. `crates/nonogram-vision/tests/detect_partly_solved.rs` and `crates/nonogram/tests/partly_solved.rs` run every photo; the tests for 31, 31-b, 31-c and 32-g are ignored because detection doesn't find them yet. Photo 31-d's end-to-end test is ignored because the clue reader misreads two row clues on it. `crates/nonogram-vision/tests/read_marks_photos.rs` reads every clean photo as all blank, and each found partly solved photo must read no false mark and agree with its marks file above a floor. The owner's mistakes in puzzles 31 and 32 are recorded in `fixtures/partly-solved/README.md`.
 - **The owner takes the photos.** At least 5 partly solved pages, from both the magazine and the booklet, covering:
   - fills that spill over cell borders and cover parts of thick lines;
   - dots and crosses;

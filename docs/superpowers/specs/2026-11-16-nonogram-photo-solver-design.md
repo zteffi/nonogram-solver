@@ -36,8 +36,8 @@ There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphon
 
 | Crate | Responsibility |
 |---|---|
-| `nonogram-core` | `Clues`, `Solution`, the clues file format, clue checks, and the `nonogrid` wrapper |
-| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); draws the overlay with `fill_cells` and `outline_cell` |
+| `nonogram-core` | `Clues`, `Solution`, `Mark`, `Marks` and the marks file, the clues file format, clue checks, and the `nonogrid` wrapper |
+| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); finds puzzles on partly solved pages through covered ground; `read_marks` and `draw_marks`; draws the overlay with `fill_cells` and `outline_cell` |
 | `nonogram-reader` | Clue-cell crop → number and confidence score. `ClueReader::new(onnx)` receives the model as bytes. `read_cell` reads one patch, `read_cells` reads every clue cell and keeps each reading, `number_slots` gives where each number sits, and `read_clues(columns, rows, threshold)` reads a whole lattice into a `ClueFile`. `decode`, `assemble_line`, `assemble_clues` and `place_clues` are the steps in between, and `DEFAULT_THRESHOLD` is the shipped threshold |
 | `nonogram` | Facade: `solve_photo(photo, clue_override) -> Result<Report, PhotoError>`, `render_overlay(photo, report)` returning JPEG bytes, and `clue_file_text(report)` for the draft clues file. The report types are `Report`, `Puzzle`, `Clue`, `Outcome` and `PhotoError` |
 | `nonogram-cli` | The `nonogram` binary |
@@ -60,6 +60,8 @@ Detection runs on a copy scaled to about 2000 px on the long side. The crops com
 
 1. **Normalize.** Convert to grayscale using the darkest color channel, so red ink becomes as dark as black ink. Divide by a heavily blurred copy to flatten shadows and gray backgrounds. Apply an adaptive threshold.
 2. **Keep only lines.** Follow the ink along each direction and along slants of ±5°, ±10° and ±15° from it, so the thin lines of a turned photo or a curving page stay. Along each, close gaps of up to 3 pixels, then keep only runs of ink at least 24 pixels long. Closed gaps are filled in only straight along the direction: on a slant, filling them would thicken the stair-stepped line. Digits and text drop out. So do most dotted and faint clue-strip lines, which the later steps don't need as traced lines. Step 5 reads that printed ink from the flattened image.
+
+   On a partly solved page, pen fills are found first as covered ground. Step 3 bridges a long gap only through cover, and line thickness is measured outside it. See `2026-12-15-hints-and-android-app-design.md`, "Detection on partly solved pages".
 3. **Trace each line as a curve.** Fit every line with a cubic curve, joining pieces that line up when one is continued along its slope across the gap between them. Lines that cross, directly or through other lines, form one candidate. Joining can link a column of one puzzle to a column of another printed just below it, across the paper between them. So each candidate's lines are also cut at the gaps that joining bridged where no other line crosses. If that splits the candidate into separate groups, the candidate keeps them as parts. Step 4 tries the parts only when the candidate as a whole fails its checks, so a single puzzle with a crease across it is never split.
 4. **Check the structure.** Accept a candidate only if:
    - none of its lines runs into the photo's edge;
@@ -162,6 +164,8 @@ Split training and validation data by photo, never by crop, so crops from one ph
 - **Overlay:** pixel checks in `crates/nonogram-vision/src/overlay.rs` and `crates/nonogram/tests/overlay.rs` confirm the filled cells and the doubtful-clue outlines.
 - **Reader accuracy:** a script reports accuracy per number on held-out photos.
 - **Fixture-photo reader test:** `crates/nonogram-reader/tests/fixture_photos.rs` runs the committed model on every fixture photo. It must read at least 98% of lines exactly.
+- **Partly solved fixtures:** `crates/nonogram-vision/tests/detect_partly_solved.rs` and `crates/nonogram/tests/partly_solved.rs` send the photos in `fixtures/partly-solved/` through detection and `solve_photo`.
+- **Marks reader:** `crates/nonogram-vision/tests/read_marks_photos.rs` reads every clean fixture photo as all blank, and each found partly solved photo with no false marks and above an agreement floor.
 
 ## Privacy
 
@@ -173,7 +177,7 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
 3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline with synthetic two-digit patches, the ONNX export, `nonogram-reader` on `tract`, `nonogram read-clues`, and a leave-one-photo-out accuracy report. Planned in `docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md`.
 4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`. Planned in `docs/superpowers/plans/2026-12-15-plan-4-end-to-end.md`.
-5. **Phase 5, hints and the Android app:** partly solved pages, hints and corrections, and the app on BoltFFI. Designed in `2026-12-15-hints-and-android-app-design.md`, in three plans: Plan 5, partly solved pages; Plan 6, hints; Plan 7, the Android app.
+5. **Phase 5, hints and the Android app:** partly solved pages, hints and corrections, and the app on BoltFFI. Designed in `2026-12-15-hints-and-android-app-design.md`, in three plans: Plan 5, partly solved pages, planned in `docs/superpowers/plans/2026-12-15-plan-5-partly-solved-pages.md`; Plan 6, hints; Plan 7, the Android app.
 
 ## Open questions
 
