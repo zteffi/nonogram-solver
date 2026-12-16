@@ -1,4 +1,5 @@
-use nonogram_core::{Axis, ClueFile, ClueRef, Solution, SolveOutcome, check, solve};
+use image::RgbImage;
+use nonogram_core::{Axis, ClueFile, ClueRef, Clues, Solution, SolveOutcome, check, solve};
 use nonogram_reader::{CellReading, ClueReader, DEFAULT_THRESHOLD, assemble_clues, number_slots};
 use nonogram_vision::{Lattice, NoPuzzleFound, crop_clue_cells, detect, load_photo};
 
@@ -12,9 +13,25 @@ pub fn solve_photo(photo: &[u8], clue_override: Option<&str>) -> Result<Report, 
     let given = clue_override
         .map(|text| ClueFile::parse(text).map_err(|err| PhotoError::BadClues(err.to_string())))
         .transpose()?;
-    let image = load_photo(photo).map_err(|err| PhotoError::ImageDecode(err.to_string()))?;
+    let image = decode(photo)?;
+    Ok(solve_image(&image, given)?.report)
+}
+
+/// What `solve_image` found, with the lattice and clues it found it from.
+pub(crate) struct Solved {
+    pub report: Report,
+    pub lattice: Lattice,
+    pub clues: Clues,
+}
+
+pub(crate) fn decode(photo: &[u8]) -> Result<RgbImage, PhotoError> {
+    load_photo(photo).map_err(|err| PhotoError::ImageDecode(err.to_string()))
+}
+
+/// `solve_photo` on a decoded, upright photo.
+pub(crate) fn solve_image(image: &RgbImage, given: Option<ClueFile>) -> Result<Solved, PhotoError> {
     let lattice =
-        detect(&image, None).map_err(|NoPuzzleFound(reason)| PhotoError::NoPuzzleFound(reason))?;
+        detect(image, None).map_err(|NoPuzzleFound(reason)| PhotoError::NoPuzzleFound(reason))?;
 
     let (file, clues) = match given {
         Some(file) => {
@@ -30,7 +47,7 @@ pub fn solve_photo(photo: &[u8], clue_override: Option<&str>) -> Result<Report, 
             let clues = given_clues(&file, &lattice);
             (file, clues)
         }
-        None => read_clues(&image, &lattice)?,
+        None => read_clues(image, &lattice)?,
     };
 
     let check_failures = check(&file.clues).iter().map(ToString::to_string).collect();
@@ -44,11 +61,15 @@ pub fn solve_photo(photo: &[u8], clue_override: Option<&str>) -> Result<Report, 
             second: cells(&second),
         },
     };
-    Ok(Report {
-        puzzle: Puzzle::from_lattice(&lattice),
-        clues,
-        check_failures,
-        outcome,
+    Ok(Solved {
+        report: Report {
+            puzzle: Puzzle::from_lattice(&lattice),
+            clues,
+            check_failures,
+            outcome,
+        },
+        lattice,
+        clues: file.clues,
     })
 }
 
@@ -102,10 +123,7 @@ fn given_clues(file: &ClueFile, lattice: &Lattice) -> Vec<Clue> {
 }
 
 /// Reads the photo's clue cells, keeping each number's cell and confidence.
-fn read_clues(
-    image: &image::RgbImage,
-    lattice: &Lattice,
-) -> Result<(ClueFile, Vec<Clue>), PhotoError> {
+fn read_clues(image: &RgbImage, lattice: &Lattice) -> Result<(ClueFile, Vec<Clue>), PhotoError> {
     let reader = ClueReader::new(MODEL).map_err(|err| PhotoError::ModelLoad(err.to_string()))?;
     let crops = crop_clue_cells(image, lattice);
     let columns = reader.read_cells(&crops.columns);

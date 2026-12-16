@@ -1,11 +1,13 @@
 //! The nonogram solver behind one FFI-friendly API: byte buffers in,
 //! plain structs out.
 
+mod check;
 mod overlay;
 mod report;
 mod solve;
 
-pub use nonogram_core::Axis;
+pub use check::{GridCell, GridLine, PageCheck, PageVerdict, check_photo};
+pub use nonogram_core::{Axis, HintKind};
 pub use nonogram_vision::{Orientation, Point, Reason};
 pub use overlay::render_overlay;
 pub use report::{Clue, Outcome, PhotoError, Puzzle, Report, clue_file_text};
