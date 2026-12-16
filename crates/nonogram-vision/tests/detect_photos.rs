@@ -85,6 +85,12 @@ fn booklet_puzzle_42() {
 }
 
 #[test]
+fn booklet_puzzle_36() {
+    // Another puzzle's bottom rows are cut off along the photo's top edge.
+    check("booklet-puzzle-36", (20, 20, 3, 4));
+}
+
+#[test]
 fn booklet_puzzle_41_beside_the_spine() {
     // Puzzle 41 sits above 42, against the spine, where the page curves most.
     let full = photo("booklet-puzzle-42");

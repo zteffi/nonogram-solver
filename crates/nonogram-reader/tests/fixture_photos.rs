@@ -91,6 +91,11 @@ fn reads_booklet_puzzle_32() {
 }
 
 #[test]
+fn reads_booklet_puzzle_36() {
+    check("booklet-puzzle-36");
+}
+
+#[test]
 fn reads_booklet_puzzle_42() {
     check("booklet-puzzle-42");
 }

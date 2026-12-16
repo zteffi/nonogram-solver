@@ -1,0 +1,43 @@
+# Puzzle 36 (20x20), drafted by read-clues from fixtures/photos/booklet-puzzle-36.jpg and checked by solving.
+rows
+1
+1
+1 2
+1 1
+1 1
+2 2
+1 1
+1 2
+2 1
+1 2
+2 3
+3 3
+1 2 1 2
+1 2 1 2
+1 14
+1 3 6
+3 11
+2 12
+1 11
+7
+columns
+4
+4
+11
+2 2 1
+2 1 2
+2 1 3
+3 3
+2 3
+1 4
+3 1 4
+4 1 3
+3 1 3
+4 1 3
+6 3
+2 5
+2 4
+6
+4
+3
+2

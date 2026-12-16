@@ -39,9 +39,11 @@
 - Create: `fixtures/partly-solved/README.md`
 
 **Interfaces:**
-- Produces: the photos and `README.md`, which every later task reads. `<name>` is `<layout>-puzzle-<NN>`, as in `fixtures/photos/`, where `<layout>` is `booklet` or `magazine`. A second photo of the same puzzle gets the suffix `-b`.
+- Produces: the photos and `README.md`, which every later task reads. `<name>` is `<layout>-puzzle-<NN>`, as in `fixtures/photos/`, where `<layout>` is `booklet` or `magazine`. Later photos of the same puzzle get `-b`, `-c` and so on, in the order they were taken.
 
-- [ ] **Step 1 (owner): Take the photos.**
+**Status, 2026-12-16:** Steps 1 to 4 are done, except the deliberately wrong cells. The owner supplied 12 Pixel photos of booklet puzzles 31, 32 and 36, plus `03.jpg`, all in blue or black pen. `README.md` lists them. Puzzles 31 and 32 already had clues files, and puzzle 36 got one with a blank photo, `fixtures/photos/booklet-puzzle-36.jpg`, so Task 3 only needs booklet puzzle 3's. What's still missing from the list below: a magazine page, crosses (the owner uses dots), and the deliberately wrong cells. Ask the owner for the wrong cells before Task 7, and fill in `README.md`'s last column. Task 5's synthetic tests cover crosses.
+
+- [x] **Step 1 (owner): Take the photos.**
 
   Ask the owner for these, and wait until they reply. Take at least 5 photos of partly solved puzzles with the Pixel, from both the booklet and the magazine. Together they must include:
   - fills that spill over cell borders and cover parts of thick lines;
@@ -51,7 +53,7 @@
 
   Puzzles that already have a clues file save work later: booklet 01, 05, 07, 08, 14, 15, 27, 31, 32 and 42, and magazine 09 and 31 (`fixtures/clues/`). Put the photos in `samples/partly-solved/`, along with `~/Downloads/03.jpg`, which is booklet puzzle 3. For each photo, the owner reports the layout, the puzzle number, and every deliberately wrong cell as (row, column), 1-based from the grid's top-left.
 
-- [ ] **Step 2: Copy each photo into `fixtures/partly-solved/` and strip GPS.**
+- [x] **Step 2: Copy each photo into `fixtures/partly-solved/` and strip GPS.**
 
   ```bash
   cp samples/partly-solved/03.jpg fixtures/partly-solved/booklet-puzzle-03.jpg
@@ -60,11 +62,11 @@
   exiftool -Orientation fixtures/partly-solved/booklet-puzzle-03.jpg   # still present
   ```
 
-- [ ] **Step 3: Write `fixtures/partly-solved/README.md`.**
+- [x] **Step 3: Write `fixtures/partly-solved/README.md`.**
 
   It holds one table row per photo: the file name, the layout, the puzzle number, and the deliberately wrong cells as (row, column), 1-based, or "none". Under the table, add one sentence: wrong cells are the owner's deliberate mistakes, which Plan 6's corrections are tested against.
 
-- [ ] **Step 4: Commit.**
+- [x] **Step 4: Commit.**
 
   ```bash
   git add fixtures/partly-solved/
@@ -222,7 +224,7 @@ This task needs judgment: the tests below fix the behavior, and the constants co
 
 **Interfaces:**
 - Consumes: Task 2's detection.
-- Produces: a clues file and a solution file for every partly solved photo, found by the photo's puzzle name with any `-b` suffix dropped.
+- Produces: a clues file and a solution file for every partly solved photo, found by the photo's puzzle name with its letter suffix dropped.
 
 - [ ] **Step 1: Draft each missing clues file.**
 

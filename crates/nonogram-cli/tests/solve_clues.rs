@@ -76,6 +76,7 @@ fn solves_every_sample_puzzle() {
         "booklet-puzzle-27",
         "booklet-puzzle-31",
         "booklet-puzzle-32",
+        "booklet-puzzle-36",
         "booklet-puzzle-42",
         "magazine-puzzle-09",
         "magazine-puzzle-31",
