@@ -143,7 +143,7 @@ fn check_marks(name: &str, floor: f64) {
 // missed mark only makes a hint name a cell that is already marked.
 #[test]
 fn partly_solved_03() {
-    check_marks("booklet-puzzle-03", 99.0);
+    check_marks("booklet-puzzle-03", 100.0);
 }
 
 #[test]
@@ -153,12 +153,12 @@ fn partly_solved_31_d() {
 
 #[test]
 fn partly_solved_32() {
-    check_marks("booklet-puzzle-32", 99.0);
+    check_marks("booklet-puzzle-32", 100.0);
 }
 
 #[test]
 fn partly_solved_32_b() {
-    check_marks("booklet-puzzle-32-b", 99.0);
+    check_marks("booklet-puzzle-32-b", 100.0);
 }
 
 #[test]
@@ -183,5 +183,5 @@ fn partly_solved_32_f() {
 
 #[test]
 fn partly_solved_36() {
-    check_marks("booklet-puzzle-36", 99.0);
+    check_marks("booklet-puzzle-36", 100.0);
 }

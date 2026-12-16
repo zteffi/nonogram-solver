@@ -8,7 +8,7 @@ use crate::lattice::Lattice;
 use crate::overlay::{fill_cells, outline_cell};
 use crate::photo::darkest_channel;
 
-/// A pixel is ink when darker than this share of the paper around the cell; a pencil smudge or shadow stays above it.
+/// A pixel is ink when darker than this share of the cell's paper; a pencil smudge or a soft shadow stays above it.
 const INK_SHARE_OF_PAPER: f64 = 0.7;
 /// Share of each side dropped from the patch, so borders and spill from neighbors don't count.
 const EDGE_MARGIN: f64 = 0.2;
@@ -48,10 +48,24 @@ const PAPER_QUANTILE: f64 = 0.75;
 const PATCH_QUANTILE: f64 = 0.9;
 /// The paper is never taken darker than this share of the page's paper, so a region of filled cells keeps its contrast.
 const MIN_PAPER_SHARE_OF_PAGE: f64 = 0.85;
+/// Which brightness of a patch stands for its printed borders, the darkest thing in a blank cell.
+const BORDER_QUANTILE: f64 = 0.05;
+/// A cell shows paper in its own light when its middle lies at least this share of the way from its borders'
+/// brightness up to its own; a fill keeps the middle dark, a shadow darkens middle and borders alike.
+const OWN_PAPER_MIN_MIDDLE: f64 = 0.75;
+/// Cells to each side whose own paper also counts, so a cell that a shadow's edge crosses is judged in the shadow's light.
+const OWN_PAPER_REACH: usize = 1;
+/// Paper shown darker than this share of the paper around is in shadow, and becomes the cell's paper; the page's
+/// slight unevenness is ignored, since it stays far above ink and would only make faint dots harder to see.
+const SHADED_PAPER_SHARE: f64 = 0.9;
 
 /// Reads every grid cell as filled, as dotted (a dot or a cross), or as blank.
 /// A cell that is neither clearly one nor clearly blank reads blank, never a
 /// false mark.
+///
+/// Ink is judged against the paper around the cell or, in a shadow, against
+/// the darkest paper that the cell or a neighbor shows in its own light, so
+/// a shadow over blank cells never reads as a mark.
 pub fn read_marks(photo: &RgbImage, lattice: &Lattice) -> Marks {
     let gray = darkest_channel(photo);
     let (width, height) = (lattice.grid_width, lattice.grid_height);
@@ -68,19 +82,33 @@ pub fn read_marks(photo: &RgbImage, lattice: &Lattice) -> Marks {
         })
         .collect();
     let page_paper = quantile(brightness.clone(), PAPER_QUANTILE);
+    let own: Vec<Option<f64>> = patches
+        .iter()
+        .zip(&brightness)
+        .map(|(patch, &bright)| own_paper(patch, bright))
+        .collect();
     let cells = patches
         .iter()
         .enumerate()
         .map(|(i, patch)| {
             let (row, column) = (i / width, i % width);
-            let near = |center: usize, size: usize| {
-                center.saturating_sub(PAPER_REACH)..(center + PAPER_REACH + 1).min(size)
+            // Cells within `reach` of this one, itself included.
+            let block = |reach: usize| {
+                let near = move |center: usize, size: usize| {
+                    center.saturating_sub(reach)..(center + reach + 1).min(size)
+                };
+                near(row, height).flat_map(move |r| near(column, width).map(move |c| r * width + c))
             };
-            let around: Vec<f64> = near(row, height)
-                .flat_map(|r| near(column, width).map(move |c| (r, c)))
-                .map(|(r, c)| brightness[r * width + c])
-                .collect();
+            let around: Vec<f64> = block(PAPER_REACH).map(|j| brightness[j]).collect();
             let paper = quantile(around, PAPER_QUANTILE).max(MIN_PAPER_SHARE_OF_PAGE * page_paper);
+            let shade = block(OWN_PAPER_REACH)
+                .filter_map(|j| own[j])
+                .fold(paper, f64::min);
+            let paper = if shade < SHADED_PAPER_SHARE * paper {
+                shade
+            } else {
+                paper
+            };
             classify(patch, paper)
         })
         .collect();
@@ -104,6 +132,36 @@ pub fn draw_marks(photo: &mut RgbImage, lattice: &Lattice, marks: &Marks) {
         let corners = lattice.grid_cell(i / marks.width, i % marks.width);
         outline_cell(photo, lattice, corners);
     }
+}
+
+/// The cell's paper in its own light, `bright` being its patch's brightness,
+/// when the cell shows it: its printed borders read as ink against it and its
+/// middle is about as bright. A filled cell shows none.
+fn own_paper(patch: &GrayImage, bright: f64) -> Option<f64> {
+    let (from, to) = middle_span();
+    let border = quantile(
+        patch.pixels().map(|v| f64::from(v.0[0])).collect(),
+        BORDER_QUANTILE,
+    );
+    let middle = quantile(
+        patch
+            .enumerate_pixels()
+            .filter(|(x, y, _)| (from..to).contains(x) && (from..to).contains(y))
+            .map(|(_, _, v)| f64::from(v.0[0]))
+            .collect(),
+        0.5,
+    );
+    let shows_borders = border < INK_SHARE_OF_PAPER * bright;
+    (shows_borders && middle - border >= OWN_PAPER_MIN_MIDDLE * (bright - border)).then_some(bright)
+}
+
+/// First and last-plus-one pixel of the middle along each side of a patch.
+fn middle_span() -> (u32, u32) {
+    let side = f64::from(PATCH_SIZE);
+    (
+        (EDGE_MARGIN * side) as u32,
+        ((1.0 - EDGE_MARGIN) * side) as u32,
+    )
 }
 
 fn classify(patch: &GrayImage, paper: f64) -> Mark {
@@ -395,5 +453,82 @@ mod tests {
             Rgb([200, 200, 200]),
         );
         only(&read(&image), &[]);
+    }
+
+    /// What `PUZZLE` holds in the shadow tests: fills and dots in lit
+    /// columns, in column 8 where the shadow starts, and deep in the shadow.
+    const SHADED: &str = "\
+        ...............
+        ..#.....#......
+        .............#.
+        .........#.....
+        ............x..
+        ....x..........
+        ........x......
+        ..........x....
+        ...............
+        ...............";
+
+    /// `SHADED` drawn on `PUZZLE`, then everything from `edge` pixels right of
+    /// grid column 8's left line darkened, down to `factor` over `ramp`
+    /// pixels and `factor` beyond.
+    fn shaded(edge: i32, ramp: i32, factor: f64) -> RgbImage {
+        let mut image = PUZZLE.draw();
+        let marks = Marks::parse(SHADED).unwrap();
+        for row in 0..marks.height {
+            for column in 0..marks.width {
+                let (x, y) = cell_origin(row, column);
+                match marks.get(row, column) {
+                    Mark::Filled => PUZZLE.fill_cell(&mut image, row, column),
+                    Mark::Dotted => draw_filled_circle_mut(&mut image, (x + 20, y + 20), 3, BLACK),
+                    Mark::Blank => {}
+                }
+            }
+        }
+        let start = cell_origin(0, 8).0 + edge;
+        for (x, _, pixel) in image.enumerate_pixels_mut() {
+            let into = f64::from(x as i32 - start + 1);
+            if into > 0.0 {
+                let shade = 1.0 - (1.0 - factor) * (into / f64::from(ramp)).min(1.0);
+                pixel.0 = pixel.0.map(|v| (f64::from(v) * shade).round() as u8);
+            }
+        }
+        image
+    }
+
+    /// Reads `shaded(edge, ramp, factor)`, which detection must still find.
+    fn read_shaded(edge: i32, ramp: i32, factor: f64) {
+        let image = shaded(edge, ramp, factor);
+        let lattice = detect(&image, None)
+            .unwrap_or_else(|e| panic!("edge {edge}, ramp {ramp}, factor {factor}: {e}"));
+        assert_eq!(
+            read_marks(&image, &lattice).to_text(),
+            Marks::parse(SHADED).unwrap().to_text(),
+            "edge {edge}, ramp {ramp}, factor {factor}"
+        );
+    }
+
+    #[test]
+    fn a_sharp_shadow_reads_no_marks() {
+        // On a grid line, then across the cell, so most of its middle is shaded.
+        for edge in [0, 10, 20, 30] {
+            for factor in [0.72, 0.69, 0.66, 0.63] {
+                read_shaded(edge, 1, factor);
+            }
+        }
+    }
+
+    #[test]
+    fn a_shadow_darkening_over_one_cell_reads_no_marks() {
+        for factor in [0.65, 0.6, 0.55, 0.5] {
+            read_shaded(0, 40, factor);
+        }
+    }
+
+    #[test]
+    fn a_shadow_darkening_over_three_cells_reads_no_marks() {
+        for factor in [0.6, 0.55, 0.5, 0.45, 0.4] {
+            read_shaded(0, 120, factor);
+        }
     }
 }
