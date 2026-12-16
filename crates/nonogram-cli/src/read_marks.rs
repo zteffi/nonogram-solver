@@ -1,4 +1,9 @@
-use std::{fs::File, io::BufWriter, path::Path, process::ExitCode};
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 use image::{ImageFormat, RgbImage, codecs::jpeg::JpegEncoder};
 use nonogram_vision::{detect, draw_marks, read_marks as read_cell_marks};
@@ -40,6 +45,8 @@ fn write_image(image: &RgbImage, path: &Path) -> Result<(), image::ImageError> {
     if is_png {
         return image.save_with_format(path, ImageFormat::Png);
     }
-    let file = BufWriter::new(File::create(path)?);
-    JpegEncoder::new_with_quality(file, JPEG_QUALITY).encode_image(image)
+    let mut file = BufWriter::new(File::create(path)?);
+    JpegEncoder::new_with_quality(&mut file, JPEG_QUALITY).encode_image(image)?;
+    // Dropping the writer would ignore a failed flush, leaving a cut-off JPEG.
+    file.flush().map_err(image::ImageError::IoError)
 }
