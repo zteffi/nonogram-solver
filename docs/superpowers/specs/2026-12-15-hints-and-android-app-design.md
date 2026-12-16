@@ -75,15 +75,15 @@ On `03.jpg`, the traced-line mask keeps the pen fills as thick bands. The tracer
 
 Add a step between "keep only lines" and "trace each line" in the original spec's detection:
 
-1. **Find covered ground.** In the thresholded image, mark every connected blob of ink that is wider than a printed line in both directions, plus a small margin around it. Printed lines, digits and dots stay unmarked.
+1. **Find covered ground.** On the darkest channel, mark every pixel darker than half the paper's brightness, where the paper is the brightest spot within a few cells, so a large fill can't darken its own reference. Close small gaps so hatched strokes join into one blob, open to drop every blob that isn't wider than a printed line in both directions, and grow what's left by a small margin. Printed lines, digits and dots stay unmarked.
 2. **Bridge only through cover.** The tracer keeps its current 30-pixel limit for gaps in open paper. A longer gap may be bridged only when the gap lies within covered ground, and only along the piece's own fitted curve. Pieces of different lines can't meet inside a fill unless the curve leads there.
 3. **Measure lines outside cover.** Thickness, which decides thin versus thick lines, is measured only on the stretches outside covered ground.
 
-The structure checks and the lattice fill-in stay as they are. A thin line that's entirely hidden is interpolated, as the original spec already does for fingers.
+The structure checks gain one safeguard: each outer border must be found over at least 60% of the grid's width or height, because the lattice relies on the borders everywhere. In the lattice fill-in, a line found only in part counts only near where it was found; elsewhere the line is interpolated from the lines found on either side. Past the part of an outer border that was found, the border follows the shape of the nearest line found there. A thin line that's entirely hidden is interpolated, as the original spec already does for fingers.
 
 How much of a grid may be filled before detection gives up is left to the builder. The goal is the partly solved fixtures (see Testing). A page detection can't handle must fail with `NoPuzzleFound`, never with a wrong lattice.
 
-**What was built.** Detection finds 9 of the 13 partly solved photos. Photos 31, 31-b, 31-c and 32-g aren't found yet: hatched fills give patchy cover, so a border or thick line isn't found at full length. They're rejected rather than given a wrong lattice. Fully filled outer rows or columns, and a fill along a whole thick line, are rejected the same way. When a border is hidden over most of its length, the rejection reason reads as `NoFiveCellRhythm`.
+**What was built.** Detection finds 9 of the 13 partly solved photos. Photos 31, 31-b, 31-c and 32-g aren't found yet: patchy cover, often from hatched fills, leaves a border or thick line found over too little of its length. On 31 the bottom frame is found over only 50%; on 32-g it's the row-25 thick line. They're rejected rather than given a wrong lattice, and a test for each pins that it's found right or rejected. Fully filled outer rows or columns, and a fill along a whole thick line, are rejected the same way, pinned by synthetic tests. The rejection reason doesn't name the hidden line: 31 reports `NoFiveCellRhythm`, and 31-b, 31-c and 32-g report `NoClueStrips`.
 
 ## Reading the marks (`nonogram-vision`)
 
@@ -97,7 +97,9 @@ Measure inside the cell's middle, away from its borders, so printed lines and in
 
 `Mark` and `Marks` live in `nonogram-core`, with the marks file. As built, a dot or a cross reads `Dotted`. A fill reads `Filled` at 0.5 ink or more, or at 0.3 or more when the ink is spread across the cell. When unsure, a cell reads `Blank`. `draw_marks` draws the marks onto a photo.
 
-**The owner's decision on 2026-12-16.** The reader couldn't reach 98% agreement with the marks files without false marks. The owner kept zero false marks and accepted each photo's reached agreement, rounded down, as its test floor (currently 94% to 99%). Misses are safe: a hint may name a cell already marked. A trained classifier stays a possible later step, and the checked marks files are its training data.
+A pixel is ink when darker than 0.7 of the cell's paper. The paper is the bright end of the cells around it, so filled neighbors don't darken it. A shadow would leave that too bright for the cells it darkens, and they would read `Filled`. So a cell also shows its own paper when its printed borders read as ink against its brightest and its middle is about as bright; a fill keeps its middle dark. When the cell or a neighbor shows paper darker than 0.9 of the paper around, that paper is the cell's. In synthetic tests, a shadow over blank cells reads `Blank`, whether its edge is sharp, on a line or across a cell, or spread over one to three cells, and the fills and dots inside it still read. No fixture photo has a shadow yet.
+
+**The owner's decision on 2026-12-16.** The reader couldn't reach 98% agreement with the marks files without false marks. The owner kept zero false marks and accepted each photo's reached agreement, rounded down, as its test floor (currently 94% to 100%). Misses are safe: a hint may name a cell already marked. A trained classifier stays a possible later step, and the checked marks files are its training data.
 
 **Marks file.** The expected marks for a fixture photo are stored as text, one line per grid row:
 
