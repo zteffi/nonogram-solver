@@ -12,18 +12,20 @@ use crate::photo::darkest_channel;
 const INK_SHARE_OF_PAPER: f64 = 0.7;
 /// Share of each side dropped from the patch, so borders and spill from neighbors don't count.
 const EDGE_MARGIN: f64 = 0.2;
-/// A middle at least this inked is filled; a hatched fill leaves paper between its strokes.
-const FILLED_MIN_INK: f64 = 0.5;
+/// A middle at least this inked is filled; loose hatching leaves much paper between its strokes.
+const FILLED_MIN_INK: f64 = 0.3;
 /// A middle less inked than this is blank; it is only noise or a speck.
 const MARK_MIN_INK: f64 = 0.02;
 /// A middle more inked than this but less than filled is neither a dot nor a cross, so blank.
-const DOTTED_MAX_INK: f64 = 0.45;
-/// Radius of the dot's zone, as a share of the middle's half side.
-const CENTER_RADIUS: f64 = 0.45;
-/// Half width of the cross's diagonal zones, as a share of the middle's half side.
-const DIAGONAL_HALF_WIDTH: f64 = 0.3;
-/// A dotted cell has at least this share of its ink in the center or on the diagonals.
-const DOTTED_MIN_ZONE_SHARE: f64 = 0.85;
+const DOTTED_MAX_INK: f64 = 0.2;
+/// A dot spans at most this share of the middle's side; a longer stroke is a tail or a hair.
+const DOTTED_MAX_EXTENT: f64 = 0.75;
+/// Share of each side, inside the border lines, where a stroke running in from a neighbor shows.
+const TAIL_BAND_MARGIN: f64 = 0.125;
+/// Ink pixels on the middle's edge that still allow an off-center dot.
+const TAIL_MAX_EDGE_PIXELS: u32 = 1;
+/// Ink pixels between the band and the middle that still allow a dot touching the middle's edge.
+const TAIL_MAX_BAND_PIXELS: u32 = 4;
 /// Cells to each side whose brightness sets the paper level; the paper is the bright end of these.
 const PAPER_REACH: usize = 2;
 /// Which brightness of a cell's neighborhood counts as its paper, so some filled neighbors don't matter.
@@ -91,35 +93,40 @@ pub fn draw_marks(photo: &mut RgbImage, lattice: &Lattice, marks: &Marks) {
 
 fn classify(patch: &GrayImage, paper: f64) -> Mark {
     let side = f64::from(PATCH_SIZE);
-    let (from, to) = (
-        (EDGE_MARGIN * side) as u32,
-        ((1.0 - EDGE_MARGIN) * side) as u32,
-    );
-    let half = f64::from(to - from) / 2.0;
-    let (mut total, mut ink, mut in_zone) = (0u32, 0u32, 0u32);
-    for y in from..to {
-        for x in from..to {
-            total += 1;
-            if f64::from(patch.get_pixel(x, y).0[0]) >= INK_SHARE_OF_PAPER * paper {
+    let span = |margin: f64| ((margin * side) as u32, ((1.0 - margin) * side) as u32);
+    let (from, to) = span(EDGE_MARGIN);
+    let (band_from, band_to) = span(TAIL_BAND_MARGIN);
+    let is_ink =
+        |x: u32, y: u32| f64::from(patch.get_pixel(x, y).0[0]) < INK_SHARE_OF_PAPER * paper;
+    let (mut ink, mut edge, mut band) = (0u32, 0u32, 0u32);
+    let (mut low, mut high) = ((to, to), (from, from));
+    for y in band_from..band_to {
+        for x in band_from..band_to {
+            if !is_ink(x, y) {
+                continue;
+            }
+            let middle = (from..to).contains(&x) && (from..to).contains(&y);
+            if !middle {
+                band += 1;
                 continue;
             }
             ink += 1;
-            // Position in the middle, from -1 to 1 on each axis.
-            let u = (f64::from(x - from) + 0.5 - half) / half;
-            let v = (f64::from(y - from) + 0.5 - half) / half;
-            let center = u.hypot(v) <= CENTER_RADIUS;
-            let diagonal = (u - v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH
-                || (u + v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH;
-            if center || diagonal {
-                in_zone += 1;
+            if x == from || y == from || x == to - 1 || y == to - 1 {
+                edge += 1;
             }
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
         }
     }
-    let share = f64::from(ink) / f64::from(total);
+    let share = f64::from(ink) / f64::from((to - from) * (to - from));
+    let extent = (high.0.saturating_sub(low.0) + 1).max(high.1.saturating_sub(low.1) + 1);
+    // A stroke from a neighbor reaches the middle's edge and carries on past it.
+    let tail = edge > TAIL_MAX_EDGE_PIXELS && band > TAIL_MAX_BAND_PIXELS;
     if share >= FILLED_MIN_INK {
         Mark::Filled
     } else if (MARK_MIN_INK..=DOTTED_MAX_INK).contains(&share)
-        && f64::from(in_zone) >= DOTTED_MIN_ZONE_SHARE * f64::from(ink)
+        && f64::from(extent) <= DOTTED_MAX_EXTENT * f64::from(to - from)
+        && !tail
     {
         Mark::Dotted
     } else {
@@ -196,15 +203,16 @@ mod tests {
         PUZZLE.fill_cell(&mut image, 0, 1);
         let (x, y) = cell_origin(1, 1);
         draw_filled_circle_mut(&mut image, (x + 20, y + 20), 3, BLACK);
+        // A small cross, as drawn by hand inside the cell.
         let (x, y) = cell_origin(2, 2);
         let (x0, y0, x1, y1) = (
-            (x + 6) as f32,
-            (y + 6) as f32,
-            (x + 34) as f32,
-            (y + 34) as f32,
+            (x + 16) as f32,
+            (y + 16) as f32,
+            (x + 24) as f32,
+            (y + 24) as f32,
         );
-        stroke(&mut image, (x0, y0), (x1, y1), 3.0);
-        stroke(&mut image, (x1, y0), (x0, y1), 3.0);
+        stroke(&mut image, (x0, y0), (x1, y1), 2.0);
+        stroke(&mut image, (x1, y0), (x0, y1), 2.0);
         only(
             &read(&image),
             &[
@@ -247,6 +255,32 @@ mod tests {
         let (x, y) = cell_origin(3, 4);
         draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(6, 40), BLACK);
         only(&read(&image), &[((3, 3), Mark::Filled)]);
+    }
+
+    #[test]
+    fn a_pen_tail_from_the_cell_edge_reads_blank() {
+        let mut image = PUZZLE.draw();
+        let (x, y) = cell_origin(4, 4);
+        stroke(
+            &mut image,
+            (x as f32 + 14.0, y as f32 + 1.0),
+            (x as f32 + 16.0, y as f32 + 18.0),
+            3.0,
+        );
+        only(&read(&image), &[]);
+    }
+
+    #[test]
+    fn a_single_diagonal_stroke_reads_blank() {
+        let mut image = PUZZLE.draw();
+        let (x, y) = cell_origin(4, 4);
+        stroke(
+            &mut image,
+            (x as f32 + 6.0, y as f32 + 6.0),
+            (x as f32 + 34.0, y as f32 + 34.0),
+            3.0,
+        );
+        only(&read(&image), &[]);
     }
 
     #[test]

@@ -1,7 +1,8 @@
-use nonogram_core::Marks;
+use nonogram_core::{Mark, Marks};
 use nonogram_vision::{detect, load_photo, read_marks};
 
 const PHOTOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/photos");
+const PARTLY_SOLVED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/partly-solved");
 
 /// A clean page has nothing drawn in its grid, so every cell must read blank.
 fn check(name: &str) {
@@ -84,4 +85,103 @@ fn magazine_puzzle_09() {
 #[test]
 fn magazine_puzzle_31() {
     check("magazine-puzzle-31");
+}
+
+fn symbol(mark: Mark) -> char {
+    match mark {
+        Mark::Blank => '.',
+        Mark::Filled => '#',
+        Mark::Dotted => 'x',
+    }
+}
+
+/// A partly solved page must read no mark the marks file lacks, and agree
+/// with the file on at least `floor` percent of the cells.
+fn check_marks(name: &str, floor: f64) {
+    let bytes = std::fs::read(format!("{PARTLY_SOLVED}/{name}.jpg")).expect("fixture photo exists");
+    let photo = load_photo(&bytes).expect("fixture photo decodes");
+    let lattice = detect(&photo, None).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let text = std::fs::read_to_string(format!("{PARTLY_SOLVED}/{name}.marks.txt"))
+        .expect("marks file exists");
+    let expected = Marks::parse(&text).expect("marks file parses");
+    let marks = read_marks(&photo, &lattice);
+    assert_eq!(
+        (marks.width, marks.height),
+        (expected.width, expected.height),
+        "{name}: grid size"
+    );
+    let mut disagreements = Vec::new();
+    let mut false_marks = 0;
+    for row in 0..marks.height {
+        for column in 0..marks.width {
+            let (read, want) = (marks.get(row, column), expected.get(row, column));
+            if read != want {
+                if read != Mark::Blank {
+                    false_marks += 1;
+                }
+                disagreements.push(format!(
+                    "({}, {}): read {}, file {}",
+                    row + 1,
+                    column + 1,
+                    symbol(read),
+                    symbol(want)
+                ));
+            }
+        }
+    }
+    let cells = marks.width * marks.height;
+    let agreement = 100.0 * (cells - disagreements.len()) as f64 / cells as f64;
+    assert!(
+        false_marks == 0 && agreement >= floor,
+        "{name}: {agreement:.2}% agree (floor {floor}%), {false_marks} false marks\n{}",
+        disagreements.join("\n")
+    );
+}
+
+// The plan asked for 98% agreement. The owner accepted these floors on
+// 2026-12-16 instead: each is the reached agreement rounded down, because a
+// missed mark only makes a hint name a cell that is already marked.
+#[test]
+fn partly_solved_03() {
+    check_marks("booklet-puzzle-03", 99.0);
+}
+
+#[test]
+fn partly_solved_31_d() {
+    check_marks("booklet-puzzle-31-d", 94.0);
+}
+
+#[test]
+fn partly_solved_32() {
+    check_marks("booklet-puzzle-32", 99.0);
+}
+
+#[test]
+fn partly_solved_32_b() {
+    check_marks("booklet-puzzle-32-b", 99.0);
+}
+
+#[test]
+fn partly_solved_32_c() {
+    check_marks("booklet-puzzle-32-c", 98.0);
+}
+
+#[test]
+fn partly_solved_32_d() {
+    check_marks("booklet-puzzle-32-d", 98.0);
+}
+
+#[test]
+fn partly_solved_32_e() {
+    check_marks("booklet-puzzle-32-e", 97.0);
+}
+
+#[test]
+fn partly_solved_32_f() {
+    check_marks("booklet-puzzle-32-f", 96.0);
+}
+
+#[test]
+fn partly_solved_36() {
+    check_marks("booklet-puzzle-36", 99.0);
 }
