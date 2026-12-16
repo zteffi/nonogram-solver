@@ -103,6 +103,7 @@ fn corrections_name_only_real_mistakes() {
     let mistakes_e = [(4, 2), (6, 3), (7, 4), (8, 4), (9, 5), (10, 5), (11, 6)];
     let mistakes_f: Vec<(u32, u32)> = mistakes_e.iter().copied().chain([(20, 2)]).collect();
     for (name, mistakes) in [
+        ("booklet-puzzle-32-d", mistakes_e.to_vec()),
         ("booklet-puzzle-32-e", mistakes_e.to_vec()),
         ("booklet-puzzle-32-f", mistakes_f),
     ] {
@@ -131,7 +132,13 @@ fn corrections_name_only_real_mistakes() {
 
 #[test]
 fn hints_on_partly_solved_pages_agree_with_the_solution() {
-    for name in ["booklet-puzzle-03", "booklet-puzzle-36"] {
+    for name in [
+        "booklet-puzzle-03",
+        "booklet-puzzle-32",
+        "booklet-puzzle-32-b",
+        "booklet-puzzle-32-c",
+        "booklet-puzzle-36",
+    ] {
         assert_hint_agrees(&check(&partly_solved(name), name), name);
     }
 }

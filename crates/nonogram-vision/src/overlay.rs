@@ -263,6 +263,15 @@ mod tests {
     }
 
     #[test]
+    fn tints_every_cell_of_one_column() {
+        let mut photo = canvas();
+        tint_line(&mut photo, &lattice(50.0), Axis::Column, 0);
+        assert_eq!(photo[(85, 85)], Rgb([150, 170, 210]));
+        assert_eq!(photo[(85, 135)], Rgb([150, 170, 210]));
+        assert_eq!(photo[(135, 85)], Rgb([200, 200, 200]));
+    }
+
+    #[test]
     fn dots_the_middle_of_a_cell() {
         let mut photo = canvas();
         dot_cell(&mut photo, &lattice(50.0), 0, 0);

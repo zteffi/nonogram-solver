@@ -38,7 +38,8 @@ struct Proof {
     new_empty: Vec<usize>,
 }
 
-/// Panics when `clues`, `solution` and `marks` don't share one size.
+/// Panics when `clues`, `solution` and `marks` don't share one size, or when
+/// `solution` doesn't satisfy `clues`.
 pub fn check_page(clues: &Clues, solution: &Solution, marks: &Marks) -> Verdict {
     let (width, height) = (solution.width(), solution.height());
     assert!(
