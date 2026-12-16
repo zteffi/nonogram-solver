@@ -115,27 +115,27 @@ xxxx##xx..
 
 ### Line solver
 
-`nonogram-core` gets a line solver. For one row or column, given its clue numbers and each cell's known state (filled, empty or unknown), it finds the cells that every valid placement of the clue numbers agrees on. A line with no valid placement is a contradiction. The standard dynamic-programming method fits. `nonogrid` doesn't expose one, and this one must explain itself.
+`nonogram-core` has a line solver, `solve_line(clue, cells) -> Option<Vec<LineCell>>`, where `LineCell` is `Filled`, `Empty` or `Unknown`. For one row or column, given its clue numbers and each cell's known state (filled, empty or unknown), it finds the cells that every valid placement of the clue numbers agrees on. A line with no valid placement is a contradiction, and `solve_line` returns `None`. The standard dynamic-programming method fits. `nonogrid` doesn't expose one, and this one must explain itself.
 
 ### Check and hint
 
-`check_page(clues, solution, marks) -> Verdict`, where `solution` is the unique solution. It works in this order:
+`check_page(clues, solution, marks) -> Verdict` is built in `nonogram-core`, where `solution` is the unique solution. `Verdict` is `Correction { cells }`, `Solved` or `Hint(Hint)`, and a `Hint` holds the cell, a `HintKind` (`Fill` or `Dot`) and the line as `Option<(Axis, usize)>`. It works in this order:
 
 1. **Correction.** Every cell marked `Filled` that's empty in the solution, and every cell marked `Dotted` that's filled in it, is wrong. If any is, return `Correction` with all of them.
 2. **Solved.** If every filled cell of the solution is marked `Filled`, return `Solved`. Dots on the rest aren't required.
 3. **Hint.** Treat `Filled` marks as filled, `Dotted` marks as empty and `Blank` as unknown. For each row, then each column, run the line solver and collect the cells it proves that the page doesn't show yet.
    - If any line proves a cell filled, pick the line that proves the most new filled cells. On a tie, pick the first row from the top, then the first column from the left. Within the line, pick the first proven cell. Return a `Hint` to fill it, naming the line.
    - Otherwise, if any line proves a cell empty, choose the same way and return a hint to dot it.
-   - Otherwise, return a hint for the first unfilled cell of the solution, flagged as not a logical step.
+   - Otherwise, return a hint for the first unfilled cell of the solution, with no line, which is how a hint is flagged as not a logical step.
 
 The hint uses one pass of single-line logic only, so each hint is something the owner can see from one row or column.
 
 ### Facade
 
-`check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds the verdict, a caption, and the overlay as JPEG bytes:
+`check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds a `PageVerdict`, a caption, and the overlay as JPEG bytes. As built, `PageVerdict` has these variants, with cells as `GridCell { row, column }` and lines as `GridLine { axis, index }`, both 0-based `u32`s (the caption counts from 1). A hint carries `cell`, `kind` and `line`, with no separate `logical` flag: `line` is `None` for a hint that isn't a logical step. `Axis` and `HintKind` come from `nonogram-core`. Plan 7 flattens whatever BoltFFI can't carry.
 
 - `Correction { cells }`: a red ✕ on each wrong cell. The caption reads "Erase the marked cells."
-- `Hint { axis, line, cell, kind, logical }`: the hint's row or column tinted with translucent blue, and the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." When `logical` is false: "No single row or column gives the next step. This cell is filled in the solution."
+- `Hint { cell, kind, line }`: the hint's row or column tinted with translucent blue, and the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." A dot hint ends "leaves this cell empty." instead. When `line` is `None`, no line is tinted and the caption reads "No single row or column gives the next step. This cell is filled in the solution."
 - `Solved`: no marks. The caption reads "Solved."
 - `Unreadable { clues }`: when any clue is doubtful. The doubtful clue cells are outlined in red, as `render_overlay` does today. The caption reads "Couldn't read the outlined clues. Retake the photo."
 - `NoSingleSolution`: when the reader is sure of every clue but the clues have no solution or more than one. No marks. The caption reads "These clues don't have a single solution. Retake the photo."
@@ -144,7 +144,7 @@ The hint uses one pass of single-line logic only, so each hint is something the 
 
 The overlay is drawn on the upright photo and keeps its full resolution, so the owner can zoom in on a 30×30 grid. Colors, opacity and outline widths follow the original spec's "Drawing the solution".
 
-The CLI gets `nonogram hint PHOTO [--out DIR]`. It prints the caption, writes `<photo name>.hint.jpg`, and exits 0 for a hint or solved, 6 for a correction, and 1 for errors, including `Unreadable` and `NoSingleSolution`. The builder may adjust the codes, but a correction must be distinguishable from a hint.
+The CLI gets `nonogram hint PHOTO [--out DIR]`. As built, it writes `<photo name>.hint.jpg` into `--out DIR` (the current directory by default) for every verdict, including `Unreadable` and `NoSingleSolution`, whose overlay shows the outlined clues or nothing. It prints the caption on stdout and exits 0 for a hint or solved, and 6 for a correction. It exits 1 for `Unreadable`, `NoSingleSolution` and every `PhotoError`, with the caption on stderr as `error: <photo>: <caption>` for the first two.
 
 ## Android
 
@@ -200,5 +200,4 @@ Three plans, in this order. Each one leaves the repository working.
 - The `read_marks` thresholds, the patch size, and how large "the middle" of a cell is.
 - The marks file parser's error messages, following the clues file's.
 - Exact type and field names, as long as they carry what this document lists and stay FFI-friendly.
-- The `nonogram hint` exit codes, within the rule above.
 - `minSdk`, `targetSdk`, and how the Gradle build calls `boltffi pack android`.

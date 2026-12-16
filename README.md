@@ -24,12 +24,21 @@ If a clue was misread, fix the draft and solve again with your corrections:
 ./target/release/nonogram solve photo.jpg --clues out/photo.clues.txt --out out/
 ```
 
+To check a page you've partly filled in:
+
+```bash
+./target/release/nonogram hint photo.jpg --out out/
+```
+
+It prints one sentence and writes `photo.hint.jpg`. If a mark is wrong, each wrong cell gets a red cross. Otherwise the row or column that proves the next cell is tinted blue and the cell is filled in (or dotted, when it must stay empty).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `nonogram solve PHOTO [--clues FILE] [--out DIR] [--wide]` | Find, read and solve the puzzle in a photo; write the overlay and a draft clues file |
 | `nonogram solve-clues FILE [--wide]` | Solve a clues file and print the grid |
+| `nonogram hint PHOTO [--out DIR]` | Check a partly solved page: cross out wrong marks, or draw one hint and say why; writes `<stem>.hint.jpg` |
 | `nonogram detect PHOTO [--debug-dir DIR]` | Find the puzzle and print its size; optionally write an image of each detection step |
 | `nonogram read-clues PHOTO [--threshold N]` | Print the photo's clues as a draft clues file |
 | `nonogram read-marks PHOTO [--debug-image PATH]` | Print what's drawn in each grid cell as a marks file |
@@ -37,7 +46,7 @@ If a clue was misread, fix the draft and solve again with your corrections:
 
 `--wide` prints each cell as two characters, so the grid looks square in a terminal. Run `nonogram help <command>` for the details.
 
-Exit codes: 0 success, 1 bad input, 2 usage error, 3 the clues fail a basic check, 4 no solution, 5 more than one solution. A printed puzzle has exactly one solution, so 3 to 5 point at a misread clue.
+Exit codes: 0 success, 1 bad input, 2 usage error, 3 the clues fail a basic check, 4 no solution, 5 more than one solution, 6 a correction. A printed puzzle has exactly one solution, so 3 to 5 point at a misread clue. `hint` uses 0 for a hint or a solved page, 6 for a correction, and 1 for a photo it can't use: an unreadable clue, clues without a single solution, or bad input.
 
 ## File formats
 
@@ -75,7 +84,7 @@ columns
 | `crates/nonogram-core` | Clues, the clues and marks file formats, checks and the solver |
 | `crates/nonogram-vision` | Photo loading, puzzle detection, clue-cell crops, reading marks and drawing |
 | `crates/nonogram-reader` | The clue reader on `tract` |
-| `crates/nonogram` | The facade: `solve_photo` and `render_overlay`, with FFI-friendly types |
+| `crates/nonogram` | The facade: `solve_photo`, `render_overlay` and `check_photo`, with FFI-friendly types |
 | `crates/nonogram-cli` | The `nonogram` command |
 | `training/` | The Python training pipeline for the clue reader |
 | `models/` | The trained clue reader, embedded in the binary at build time |
@@ -116,7 +125,7 @@ Then draft its clues with `nonogram read-clues`, fix every `?`, and check the fi
 
 ## Roadmap
 
-Hints and corrections for partly solved pages (`nonogram hint`) are in progress, followed by an Android app built on BoltFFI. See `docs/superpowers/specs/2026-12-15-hints-and-android-app-design.md`.
+Hints and corrections for partly solved pages are done (`nonogram hint`). Next is an Android app built on BoltFFI (Plan 7). See `docs/superpowers/specs/2026-12-15-hints-and-android-app-design.md`.
 
 ## License
 

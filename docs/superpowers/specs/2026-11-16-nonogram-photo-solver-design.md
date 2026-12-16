@@ -36,10 +36,10 @@ There are eleven photos in `samples/`, taken in 2018–2026 on Samsung, Fairphon
 
 | Crate | Responsibility |
 |---|---|
-| `nonogram-core` | `Clues`, `Solution`, `Mark`, `Marks` and the marks file, the clues file format, clue checks, and the `nonogrid` wrapper |
-| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); finds puzzles on partly solved pages through covered ground; `read_marks` and `draw_marks`; draws the overlay with `fill_cells` and `outline_cell` |
+| `nonogram-core` | `Clues`, `Solution`, `Mark`, `Marks` and the marks file, the clues file format, clue checks, the `nonogrid` wrapper, the line solver and `check_page` |
+| `nonogram-vision` | Photo → `Lattice` (a photo position for every line crossing, the clue-cell crops, the orientation); finds puzzles on partly solved pages through covered ground; `read_marks` and `draw_marks`; draws the overlay with `fill_cells` and `outline_cell`; draws `cross_cell`, `tint_line` and `dot_cell` |
 | `nonogram-reader` | Clue-cell crop → number and confidence score. `ClueReader::new(onnx)` receives the model as bytes. `read_cell` reads one patch, `read_cells` reads every clue cell and keeps each reading, `number_slots` gives where each number sits, and `read_clues(columns, rows, threshold)` reads a whole lattice into a `ClueFile`. `decode`, `assemble_line`, `assemble_clues` and `place_clues` are the steps in between, and `DEFAULT_THRESHOLD` is the shipped threshold |
-| `nonogram` | Facade: `solve_photo(photo, clue_override) -> Result<Report, PhotoError>`, `render_overlay(photo, report)` returning JPEG bytes, and `clue_file_text(report)` for the draft clues file. The report types are `Report`, `Puzzle`, `Clue`, `Outcome` and `PhotoError` |
+| `nonogram` | Facade: `solve_photo(photo, clue_override) -> Result<Report, PhotoError>`, `render_overlay(photo, report)` returning JPEG bytes, `clue_file_text(report)` for the draft clues file, and `check_photo(photo) -> Result<PageCheck, PhotoError>` for partly solved pages. The report types are `Report`, `Puzzle`, `Clue`, `Outcome` and `PhotoError` |
 | `nonogram-cli` | The `nonogram` binary |
 
 The Python training code lives in `training/`. The trained model goes in `models/clue-reader.onnx` and is committed.
@@ -153,6 +153,9 @@ Split training and validation data by photo, never by crop, so crops from one ph
   | 3 | Check failed |
   | 4 | No solution |
   | 5 | More than one solution |
+  | 6 | A correction (`nonogram hint` only: a mark on the page is wrong) |
+
+  `nonogram hint PHOTO [--out DIR]` exits 0 for a hint or a solved page, 6 for a correction, and 1 for an unreadable clue, clues without a single solution, or bad input. It writes `<photo name>.hint.jpg`.
 
 ## Testing *(not yet reviewed)*
 
@@ -177,7 +180,7 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 2. **Plan 2, finding the puzzle:** `nonogram-vision` detection, crops and debug images; `nonogram detect`; GPS-stripped photo fixtures; clue files for every sample puzzle. Planned in `docs/superpowers/plans/2026-11-30-plan-2-finding-the-puzzle.md`.
 3. **Plan 3, clue reader:** `nonogram export-crops`, the Python training pipeline with synthetic two-digit patches, the ONNX export, `nonogram-reader` on `tract`, `nonogram read-clues`, and a leave-one-photo-out accuracy report. Planned in `docs/superpowers/plans/2026-12-11-plan-3-clue-reader.md`.
 4. **Plan 4, end to end:** the `nonogram` facade, the overlay, and `nonogram solve` with draft clue files and `--clues`. Planned in `docs/superpowers/plans/2026-12-15-plan-4-end-to-end.md`.
-5. **Phase 5, hints and the Android app:** partly solved pages, hints and corrections, and the app on BoltFFI. Designed in `2026-12-15-hints-and-android-app-design.md`, in three plans: Plan 5, partly solved pages, planned in `docs/superpowers/plans/2026-12-15-plan-5-partly-solved-pages.md`; Plan 6, hints; Plan 7, the Android app.
+5. **Phase 5, hints and the Android app:** partly solved pages, hints and corrections, and the app on BoltFFI. Designed in `2026-12-15-hints-and-android-app-design.md`, in three plans: Plan 5, partly solved pages, planned in `docs/superpowers/plans/2026-12-15-plan-5-partly-solved-pages.md`; Plan 6, hints and corrections, planned in `docs/superpowers/plans/2026-12-16-plan-6-hints.md`; Plan 7, the Android app.
 
 ## Open questions
 
