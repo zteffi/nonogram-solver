@@ -35,6 +35,24 @@ fn booklet_puzzle_03() {
 }
 
 #[test]
+#[ignore = "bottom frame found over only 50%; rejected rather than risk a wrong lattice"]
+fn booklet_puzzle_31() {
+    check("booklet-puzzle-31", (20, 30, 8, 6));
+}
+
+#[test]
+#[ignore = "hatched bottom rows give patchy cover; bottom frame not full length"]
+fn booklet_puzzle_31_b() {
+    check("booklet-puzzle-31-b", (20, 30, 8, 6));
+}
+
+#[test]
+#[ignore = "hatched bottom rows give patchy cover; bottom frame not full length"]
+fn booklet_puzzle_31_c() {
+    check("booklet-puzzle-31-c", (20, 30, 8, 6));
+}
+
+#[test]
 fn booklet_puzzle_31_d() {
     // About half filled in hatched blue pen, the bottom rows almost solid.
     check("booklet-puzzle-31-d", (20, 30, 8, 6));
@@ -70,6 +88,12 @@ fn booklet_puzzle_32_e() {
 fn booklet_puzzle_32_f() {
     // Puzzle 31, partly solved, is cut off at the left edge.
     check("booklet-puzzle-32-f", (25, 35, 4, 4));
+}
+
+#[test]
+#[ignore = "row-25 thick line found over too little of its length"]
+fn booklet_puzzle_32_g() {
+    check("booklet-puzzle-32-g", (25, 35, 4, 4));
 }
 
 #[test]
