@@ -1,0 +1,263 @@
+//! Reads what the owner has drawn in each grid cell.
+
+use image::{GrayImage, RgbImage};
+use nonogram_core::{Mark, Marks};
+
+use crate::crop::{PATCH_SIZE, warp_cell};
+use crate::lattice::Lattice;
+use crate::overlay::{fill_cells, outline_cell};
+use crate::photo::darkest_channel;
+
+/// A pixel is ink when darker than this share of the paper around the cell; a pencil smudge or shadow stays above it.
+const INK_SHARE_OF_PAPER: f64 = 0.7;
+/// Share of each side dropped from the patch, so borders and spill from neighbors don't count.
+const EDGE_MARGIN: f64 = 0.2;
+/// A middle at least this inked is filled; a hatched fill leaves paper between its strokes.
+const FILLED_MIN_INK: f64 = 0.5;
+/// A middle less inked than this is blank; it is only noise or a speck.
+const MARK_MIN_INK: f64 = 0.02;
+/// A middle more inked than this but less than filled is neither a dot nor a cross, so blank.
+const DOTTED_MAX_INK: f64 = 0.45;
+/// Radius of the dot's zone, as a share of the middle's half side.
+const CENTER_RADIUS: f64 = 0.45;
+/// Half width of the cross's diagonal zones, as a share of the middle's half side.
+const DIAGONAL_HALF_WIDTH: f64 = 0.3;
+/// A dotted cell has at least this share of its ink in the center or on the diagonals.
+const DOTTED_MIN_ZONE_SHARE: f64 = 0.85;
+/// Cells to each side whose brightness sets the paper level; the paper is the bright end of these.
+const PAPER_REACH: usize = 2;
+/// Which brightness of a cell's neighborhood counts as its paper, so some filled neighbors don't matter.
+const PAPER_QUANTILE: f64 = 0.75;
+/// Which brightness of a patch stands for it; a filled cell stays dark, a blank one reads as paper despite its borders.
+const PATCH_QUANTILE: f64 = 0.9;
+/// The paper is never taken darker than this share of the page's paper, so a region of filled cells keeps its contrast.
+const MIN_PAPER_SHARE_OF_PAGE: f64 = 0.85;
+
+/// Reads every grid cell as filled, dotted or crossed, or blank. A cell that
+/// is neither clearly one nor clearly blank reads blank, never a false mark.
+pub fn read_marks(photo: &RgbImage, lattice: &Lattice) -> Marks {
+    let gray = darkest_channel(photo);
+    let (width, height) = (lattice.grid_width, lattice.grid_height);
+    let patches: Vec<GrayImage> = (0..width * height)
+        .map(|i| warp_cell(&gray, lattice.grid_cell(i / width, i % width)))
+        .collect();
+    let brightness: Vec<f64> = patches
+        .iter()
+        .map(|p| {
+            quantile(
+                p.pixels().map(|v| f64::from(v.0[0])).collect(),
+                PATCH_QUANTILE,
+            )
+        })
+        .collect();
+    let page_paper = quantile(brightness.clone(), PAPER_QUANTILE);
+    let cells = patches
+        .iter()
+        .enumerate()
+        .map(|(i, patch)| {
+            let (row, column) = (i / width, i % width);
+            let near = |center: usize, size: usize| {
+                center.saturating_sub(PAPER_REACH)..(center + PAPER_REACH + 1).min(size)
+            };
+            let around: Vec<f64> = near(row, height)
+                .flat_map(|r| near(column, width).map(move |c| (r, c)))
+                .map(|(r, c)| brightness[r * width + c])
+                .collect();
+            let paper = quantile(around, PAPER_QUANTILE).max(MIN_PAPER_SHARE_OF_PAGE * page_paper);
+            classify(patch, paper)
+        })
+        .collect();
+    Marks {
+        width,
+        height,
+        cells,
+    }
+}
+
+/// Blue over filled cells and a red outline around dotted ones.
+pub fn draw_marks(photo: &mut RgbImage, lattice: &Lattice, marks: &Marks) {
+    let filled: Vec<bool> = marks.cells.iter().map(|m| *m == Mark::Filled).collect();
+    fill_cells(photo, lattice, &filled);
+    for (i, _) in marks
+        .cells
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| **m == Mark::Dotted)
+    {
+        let corners = lattice.grid_cell(i / marks.width, i % marks.width);
+        outline_cell(photo, lattice, corners);
+    }
+}
+
+fn classify(patch: &GrayImage, paper: f64) -> Mark {
+    let side = f64::from(PATCH_SIZE);
+    let (from, to) = (
+        (EDGE_MARGIN * side) as u32,
+        ((1.0 - EDGE_MARGIN) * side) as u32,
+    );
+    let half = f64::from(to - from) / 2.0;
+    let (mut total, mut ink, mut in_zone) = (0u32, 0u32, 0u32);
+    for y in from..to {
+        for x in from..to {
+            total += 1;
+            if f64::from(patch.get_pixel(x, y).0[0]) >= INK_SHARE_OF_PAPER * paper {
+                continue;
+            }
+            ink += 1;
+            // Position in the middle, from -1 to 1 on each axis.
+            let u = (f64::from(x - from) + 0.5 - half) / half;
+            let v = (f64::from(y - from) + 0.5 - half) / half;
+            let center = u.hypot(v) <= CENTER_RADIUS;
+            let diagonal = (u - v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH
+                || (u + v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH;
+            if center || diagonal {
+                in_zone += 1;
+            }
+        }
+    }
+    let share = f64::from(ink) / f64::from(total);
+    if share >= FILLED_MIN_INK {
+        Mark::Filled
+    } else if (MARK_MIN_INK..=DOTTED_MAX_INK).contains(&share)
+        && f64::from(in_zone) >= DOTTED_MIN_ZONE_SHARE * f64::from(ink)
+    {
+        Mark::Dotted
+    } else {
+        Mark::Blank
+    }
+}
+
+/// The value `q` of the way up `values` once sorted.
+fn quantile(mut values: Vec<f64>, q: f64) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[((values.len() - 1) as f64 * q).round() as usize]
+}
+
+#[cfg(test)]
+mod tests {
+    use image::Rgb;
+    use imageproc::drawing::{draw_filled_circle_mut, draw_filled_rect_mut, draw_polygon_mut};
+    use imageproc::point::Point;
+    use imageproc::rect::Rect;
+
+    use super::*;
+    use crate::detect::detect;
+    use crate::drawing::Sketch;
+
+    const PUZZLE: Sketch = Sketch {
+        cell: 40,
+        ..Sketch::new((15, 10), (4, 3))
+    };
+    const BLACK: Rgb<u8> = Rgb([0, 0, 0]);
+
+    /// Top-left pixel of grid cell (`row`, `column`).
+    fn cell_origin(row: usize, column: usize) -> (i32, i32) {
+        PUZZLE.at(4 + row, 3 + column)
+    }
+
+    /// A stroke `width` wide from `a` to `b`.
+    fn stroke(image: &mut RgbImage, a: (f32, f32), b: (f32, f32), width: f32) {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        let (nx, ny) = (-dy / length * width / 2.0, dx / length * width / 2.0);
+        let corner = |x: f32, y: f32| Point::new(x.round() as i32, y.round() as i32);
+        draw_polygon_mut(
+            image,
+            &[
+                corner(a.0 + nx, a.1 + ny),
+                corner(b.0 + nx, b.1 + ny),
+                corner(b.0 - nx, b.1 - ny),
+                corner(a.0 - nx, a.1 - ny),
+            ],
+            BLACK,
+        );
+    }
+
+    fn read(image: &RgbImage) -> Marks {
+        read_marks(image, &detect(image, None).unwrap())
+    }
+
+    fn only(marks: &Marks, expected: &[((usize, usize), Mark)]) {
+        for row in 0..marks.height {
+            for column in 0..marks.width {
+                let want = expected
+                    .iter()
+                    .find(|(at, _)| *at == (row, column))
+                    .map_or(Mark::Blank, |(_, mark)| *mark);
+                assert_eq!(marks.get(row, column), want, "cell ({row}, {column})");
+            }
+        }
+    }
+
+    #[test]
+    fn reads_filled_dotted_crossed_and_blank_cells() {
+        let mut image = PUZZLE.draw();
+        PUZZLE.fill_cell(&mut image, 0, 0);
+        PUZZLE.fill_cell(&mut image, 0, 1);
+        let (x, y) = cell_origin(1, 1);
+        draw_filled_circle_mut(&mut image, (x + 20, y + 20), 3, BLACK);
+        let (x, y) = cell_origin(2, 2);
+        let (x0, y0, x1, y1) = (
+            (x + 6) as f32,
+            (y + 6) as f32,
+            (x + 34) as f32,
+            (y + 34) as f32,
+        );
+        stroke(&mut image, (x0, y0), (x1, y1), 3.0);
+        stroke(&mut image, (x1, y0), (x0, y1), 3.0);
+        only(
+            &read(&image),
+            &[
+                ((0, 0), Mark::Filled),
+                ((0, 1), Mark::Filled),
+                ((1, 1), Mark::Dotted),
+                ((2, 2), Mark::Dotted),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_hatched_fill_reads_filled() {
+        let mut image = PUZZLE.draw();
+        let (x, y) = cell_origin(3, 3);
+        let mut k = -40.0;
+        while k < 40.0 {
+            stroke(
+                &mut image,
+                (x as f32 + k, y as f32),
+                (x as f32 + k + 40.0, y as f32 + 40.0),
+                3.0,
+            );
+            k += 5.0 * std::f32::consts::SQRT_2;
+        }
+        // Keep the strokes inside the cell.
+        let mut clean = PUZZLE.draw();
+        for py in y..y + 40 {
+            for px in x..x + 40 {
+                clean.put_pixel(px as u32, py as u32, *image.get_pixel(px as u32, py as u32));
+            }
+        }
+        only(&read(&clean), &[((3, 3), Mark::Filled)]);
+    }
+
+    #[test]
+    fn spill_into_a_neighbor_reads_blank() {
+        let mut image = PUZZLE.draw();
+        PUZZLE.fill_cell(&mut image, 3, 3);
+        let (x, y) = cell_origin(3, 4);
+        draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(6, 40), BLACK);
+        only(&read(&image), &[((3, 3), Mark::Filled)]);
+    }
+
+    #[test]
+    fn a_faint_smudge_reads_blank() {
+        let mut image = PUZZLE.draw();
+        let (x, y) = cell_origin(5, 5);
+        draw_filled_rect_mut(
+            &mut image,
+            Rect::at(x + 10, y + 10).of_size(20, 20),
+            Rgb([200, 200, 200]),
+        );
+        only(&read(&image), &[]);
+    }
+}

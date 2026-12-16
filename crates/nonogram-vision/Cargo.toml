@@ -7,5 +7,6 @@ publish.workspace = true
 
 [dependencies]
 image.workspace = true
+nonogram-core.workspace = true
 imageproc.workspace = true
 thiserror.workspace = true
