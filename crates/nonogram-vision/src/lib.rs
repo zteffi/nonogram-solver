@@ -21,6 +21,6 @@ pub use crop::{ClueCells, PATCH_SIZE, crop_clue_cells, mosaic};
 pub use detect::{DebugImages, NoPuzzleFound, detect};
 pub use lattice::{Lattice, Orientation, Point};
 pub use marks::{draw_marks, read_marks};
-pub use overlay::{fill_cells, outline_cell};
+pub use overlay::{cross_cell, dot_cell, fill_cells, outline_cell, tint_line};
 pub use photo::{ImageDecodeError, load_photo};
 pub use structure::Reason;

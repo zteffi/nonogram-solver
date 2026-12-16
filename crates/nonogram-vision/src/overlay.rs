@@ -1,12 +1,18 @@
 use image::{Rgb, RgbImage};
+use nonogram_core::Axis;
 
 use crate::lattice::{Lattice, Point};
 
 const SOLVED_FILL: Rgb<u8> = Rgb([0, 80, 240]);
 const DOUBT_OUTLINE: Rgb<u8> = Rgb([255, 0, 0]);
-/// Outline width as a share of the clue cell's shorter side.
+/// Stroke width as a share of the cell's shorter side.
 const OUTLINE_SHARE: f64 = 0.08;
 const MIN_OUTLINE_WIDTH: f64 = 2.0;
+/// Where a cross's strokes end, as a share of each diagonal.
+const CROSS_INSET: f64 = 0.15;
+/// Dot radius as a share of the cell's shorter side.
+const DOT_SHARE: f64 = 0.2;
+const MIN_DOT_RADIUS: f64 = 2.0;
 
 /// Blends the solved-cell color at 50% over every grid cell whose flag is set.
 /// `filled` holds one flag per grid cell, row by row.
@@ -30,21 +36,97 @@ pub fn fill_cells(photo: &mut RgbImage, lattice: &Lattice, filled: &[bool]) {
 /// the lattice's clue cells.
 pub fn outline_cell(photo: &mut RgbImage, lattice: &Lattice, corners: [Point; 4]) {
     let (width, height) = lattice.clue_cell_size();
-    let half = (OUTLINE_SHARE * width.min(height)).max(MIN_OUTLINE_WIDTH) / 2.0;
-    let reach = half.ceil() as i64;
+    let half = half_stroke_width(width.min(height));
     for i in 0..4 {
-        let (a, b) = (corners[i], corners[(i + 1) % 4]);
-        let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
-        let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
-        for y in pixel_range(y0, y1, reach, photo.height()) {
-            for x in pixel_range(x0, x1, reach, photo.width()) {
-                let p = Point {
-                    x: f64::from(x),
-                    y: f64::from(y),
-                };
-                if distance_to_segment(p, a, b) <= half {
-                    photo.put_pixel(x, y, DOUBT_OUTLINE);
-                }
+        stroke(photo, corners[i], corners[(i + 1) % 4], half, DOUBT_OUTLINE);
+    }
+}
+
+/// Draws an opaque red ✕ across grid cell (row, column), its strokes joining
+/// the points 15% and 85% along each diagonal.
+pub fn cross_cell(photo: &mut RgbImage, lattice: &Lattice, row: usize, column: usize) {
+    let corners = lattice.grid_cell(row, column);
+    let half = half_stroke_width(shorter_side(corners));
+    for (a, b) in [(corners[0], corners[2]), (corners[1], corners[3])] {
+        let start = lerp(a, b, CROSS_INSET);
+        let end = lerp(a, b, 1.0 - CROSS_INSET);
+        stroke(photo, start, end, half, DOUBT_OUTLINE);
+    }
+}
+
+/// Blends the solved-cell blue at 25% over every cell of grid row or column `line`.
+pub fn tint_line(photo: &mut RgbImage, lattice: &Lattice, axis: Axis, line: usize) {
+    let cells: Vec<(usize, usize)> = match axis {
+        Axis::Row => {
+            assert!(line < lattice.grid_height, "row {line} is outside the grid");
+            (0..lattice.grid_width)
+                .map(|column| (line, column))
+                .collect()
+        }
+        Axis::Column => {
+            assert!(
+                line < lattice.grid_width,
+                "column {line} is outside the grid"
+            );
+            (0..lattice.grid_height).map(|row| (row, line)).collect()
+        }
+    };
+    for (row, column) in cells {
+        paint(photo, lattice.grid_cell(row, column), |pixel| {
+            for (channel, fill) in pixel.0.iter_mut().zip(SOLVED_FILL.0) {
+                *channel = ((3.0 * f64::from(*channel) + f64::from(fill)) / 4.0).round() as u8;
+            }
+        });
+    }
+}
+
+/// An opaque blue disc at the center of grid cell (row, column).
+pub fn dot_cell(photo: &mut RgbImage, lattice: &Lattice, row: usize, column: usize) {
+    let corners = lattice.grid_cell(row, column);
+    let center = Point {
+        x: corners.iter().map(|p| p.x).sum::<f64>() / 4.0,
+        y: corners.iter().map(|p| p.y).sum::<f64>() / 4.0,
+    };
+    let radius = (DOT_SHARE * shorter_side(corners)).max(MIN_DOT_RADIUS);
+    stroke(photo, center, center, radius, SOLVED_FILL);
+}
+
+/// Half the width of a stroke on a cell with the given shorter side.
+fn half_stroke_width(shorter_side: f64) -> f64 {
+    (OUTLINE_SHARE * shorter_side).max(MIN_OUTLINE_WIDTH) / 2.0
+}
+
+/// The shortest of a quad's four sides.
+fn shorter_side(corners: [Point; 4]) -> f64 {
+    (0..4)
+        .map(|i| {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            (b.x - a.x).hypot(b.y - a.y)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn lerp(a: Point, b: Point, t: f64) -> Point {
+    Point {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+    }
+}
+
+/// Paints opaque `color` on every pixel within `half` of the segment `a`-`b`.
+/// A segment with equal ends paints a disc.
+fn stroke(photo: &mut RgbImage, a: Point, b: Point, half: f64, color: Rgb<u8>) {
+    let reach = half.ceil() as i64;
+    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+    for y in pixel_range(y0, y1, reach, photo.height()) {
+        for x in pixel_range(x0, x1, reach, photo.width()) {
+            let p = Point {
+                x: f64::from(x),
+                y: f64::from(y),
+            };
+            if distance_to_segment(p, a, b) <= half {
+                photo.put_pixel(x, y, color);
             }
         }
     }
@@ -156,5 +238,36 @@ mod tests {
         // 8% of 10 is under a pixel, which would miss both pixels beside the edge.
         assert_eq!(photo[(25, 10)], Rgb([255, 0, 0]));
         assert_eq!(photo[(25, 11)], Rgb([255, 0, 0]));
+    }
+
+    #[test]
+    fn crosses_a_cell_in_red_along_its_diagonals() {
+        let mut photo = canvas();
+        cross_cell(&mut photo, &lattice(50.0), 0, 0);
+        for pixel in [(85, 85), (75, 75), (95, 75)] {
+            assert_eq!(photo[pixel], Rgb([255, 0, 0]), "{pixel:?}");
+        }
+        // Past the 15% inset, and off both diagonals.
+        for pixel in [(62, 62), (85, 70)] {
+            assert_eq!(photo[pixel], Rgb([200, 200, 200]), "{pixel:?}");
+        }
+    }
+
+    #[test]
+    fn tints_every_cell_of_one_line() {
+        let mut photo = canvas();
+        tint_line(&mut photo, &lattice(50.0), Axis::Row, 0);
+        assert_eq!(photo[(85, 85)], Rgb([150, 170, 210]));
+        assert_eq!(photo[(135, 85)], Rgb([150, 170, 210]));
+        assert_eq!(photo[(85, 135)], Rgb([200, 200, 200]));
+    }
+
+    #[test]
+    fn dots_the_middle_of_a_cell() {
+        let mut photo = canvas();
+        dot_cell(&mut photo, &lattice(50.0), 0, 0);
+        assert_eq!(photo[(85, 85)], Rgb([0, 80, 240]));
+        assert_eq!(photo[(85, 78)], Rgb([0, 80, 240]));
+        assert_eq!(photo[(85, 100)], Rgb([200, 200, 200]));
     }
 }
