@@ -616,6 +616,54 @@ mod tests {
         }
     }
 
+    /// `PUZZLE` with these cells filled must be found with every lattice point
+    /// where it's drawn, or rejected: never found wrong.
+    fn found_right_or_rejected(filled: impl Iterator<Item = (usize, usize)>) {
+        let mut image = PUZZLE.draw();
+        for (row, column) in filled {
+            PUZZLE.fill_cell(&mut image, row, column);
+        }
+        let Ok(lattice) = detect(&image, None) else {
+            return;
+        };
+        assert_eq!(
+            (
+                lattice.orientation,
+                lattice.grid_width,
+                lattice.grid_height,
+                lattice.top_depth,
+                lattice.left_depth
+            ),
+            (Orientation::Upright, 15, 10, 4, 3)
+        );
+        for row in 0..=4 + 10 {
+            for column in 0..=3 + 15 {
+                let (x, y) = PUZZLE.at(row, column);
+                let p = lattice.point(row, column);
+                assert!(
+                    (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
+                    "point ({row}, {column}) at {p:?}, expected ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_filled_bottom_row_is_found_right_or_rejected() {
+        found_right_or_rejected((0..15).map(|column| (9, column)));
+    }
+
+    #[test]
+    fn a_filled_right_column_is_found_right_or_rejected() {
+        found_right_or_rejected((0..10).map(|row| (row, 14)));
+    }
+
+    #[test]
+    fn a_full_width_fill_over_a_thick_line_is_found_right_or_rejected() {
+        // Rows 4 and 5 hide the thick line between them.
+        found_right_or_rejected((4..6).flat_map(|row| (0..15).map(move |column| (row, column))));
+    }
+
     #[test]
     fn rejects_a_blank_page() {
         let blank = RgbImage::from_pixel(800, 600, Rgb([240, 240, 240]));

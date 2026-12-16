@@ -28,6 +28,19 @@ fn check(name: &str, expected: (usize, usize, usize, usize)) {
     );
 }
 
+/// A page detection can't yet find must still never be found wrong: it is
+/// found as `expected`, or rejected.
+fn found_right_or_rejected(name: &str, expected: (usize, usize, usize, usize)) {
+    if let Ok(lattice) = detect(&photo(name), None) {
+        let (w, h, top, left) = expected;
+        assert_eq!(
+            summary(&lattice),
+            (Orientation::Upright, w, h, top, left),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn booklet_puzzle_03() {
     // Partly solved: a 14-cell fill along row 6 touches the right frame.
@@ -50,6 +63,21 @@ fn booklet_puzzle_31_b() {
 #[ignore = "hatched bottom rows give patchy cover; bottom frame not full length"]
 fn booklet_puzzle_31_c() {
     check("booklet-puzzle-31-c", (20, 30, 8, 6));
+}
+
+#[test]
+fn booklet_puzzle_31_is_found_right_or_rejected() {
+    found_right_or_rejected("booklet-puzzle-31", (20, 30, 8, 6));
+}
+
+#[test]
+fn booklet_puzzle_31_b_is_found_right_or_rejected() {
+    found_right_or_rejected("booklet-puzzle-31-b", (20, 30, 8, 6));
+}
+
+#[test]
+fn booklet_puzzle_31_c_is_found_right_or_rejected() {
+    found_right_or_rejected("booklet-puzzle-31-c", (20, 30, 8, 6));
 }
 
 #[test]
@@ -94,6 +122,11 @@ fn booklet_puzzle_32_f() {
 #[ignore = "row-25 thick line found over too little of its length"]
 fn booklet_puzzle_32_g() {
     check("booklet-puzzle-32-g", (25, 35, 4, 4));
+}
+
+#[test]
+fn booklet_puzzle_32_g_is_found_right_or_rejected() {
+    found_right_or_rejected("booklet-puzzle-32-g", (25, 35, 4, 4));
 }
 
 #[test]
