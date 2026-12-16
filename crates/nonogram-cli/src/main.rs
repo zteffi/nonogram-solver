@@ -10,6 +10,7 @@ use nonogram_reader::DEFAULT_THRESHOLD;
 use nonogram_vision::{DebugImages, Lattice, Orientation, crop_clue_cells, detect, mosaic};
 
 mod export_crops;
+mod hint;
 mod photo_file;
 mod read_clues;
 mod read_marks;
@@ -20,6 +21,7 @@ const EXIT_BAD_INPUT: u8 = 1;
 const EXIT_CHECK_FAILED: u8 = 3;
 const EXIT_NO_SOLUTION: u8 = 4;
 const EXIT_MULTIPLE: u8 = 5;
+const EXIT_CORRECTION: u8 = 6;
 
 /// A confidence threshold: a finite number from 0 to 1.
 fn parse_threshold(text: &str) -> Result<f32, String> {
@@ -61,6 +63,14 @@ enum Command {
         /// Print each cell as two characters, so the grid looks square in a terminal.
         #[arg(long)]
         wide: bool,
+    },
+    /// Check a partly solved puzzle in a photo: print a correction or one hint, and write the photo with it drawn on.
+    Hint {
+        /// Path to the photo, a JPEG or PNG.
+        photo: PathBuf,
+        /// Directory to write `<photo name>.hint.jpg` into.
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
     },
     /// Find the puzzle in a photo and print its size.
     Detect {
@@ -107,6 +117,7 @@ fn main() -> ExitCode {
             out,
             wide,
         } => solve::solve(&photo, clues.as_deref(), &out, wide),
+        Command::Hint { photo, out } => hint::hint(&photo, &out),
         Command::Detect { photo, debug_dir } => detect_puzzle(&photo, debug_dir.as_deref()),
         Command::ExportCrops { photo, clues, out } => {
             export_crops::export_crops(&photo, &clues, &out)

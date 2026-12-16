@@ -89,7 +89,7 @@ fn read<T>(result: std::io::Result<T>, path: &Path) -> Result<T, ()> {
 }
 
 /// Writes a file and reports it on stderr; false when the write failed.
-fn write(path: &Path, bytes: &[u8]) -> bool {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> bool {
     report_write(fs::write(path, bytes), path)
 }
 
