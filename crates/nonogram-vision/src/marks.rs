@@ -12,8 +12,22 @@ use crate::photo::darkest_channel;
 const INK_SHARE_OF_PAPER: f64 = 0.7;
 /// Share of each side dropped from the patch, so borders and spill from neighbors don't count.
 const EDGE_MARGIN: f64 = 0.2;
-/// A middle at least this inked is filled; loose hatching leaves much paper between its strokes.
+/// A middle at least this inked is filled, whatever the shape of its ink.
+const FILLED_SURE_INK: f64 = 0.5;
+/// A middle at least this inked is filled when its ink is spread out; loose hatching leaves much paper between its strokes.
 const FILLED_MIN_INK: f64 = 0.3;
+/// Below sure ink, each half of the middle holds at least this share of a fill's ink; a spill or printed line keeps to one side.
+const FILLED_MIN_HALF_SHARE: f64 = 0.15;
+/// Below sure ink, a fill's ink off the diagonals is at least this share of an even spread's; a cross keeps to its diagonals.
+const FILLED_MIN_OFF_DIAGONAL: f64 = 0.5;
+/// Half width of each diagonal's band, as a share of the middle's half side.
+const DIAGONAL_HALF_WIDTH: f64 = 0.2;
+/// Radius of the middle's center, left out of the diagonal arms so a dot isn't a cross.
+const CENTER_RADIUS: f64 = 0.3;
+/// A cross has less ink off the diagonals than this share of an even spread's.
+const CROSS_MAX_OFF_DIAGONAL: f64 = 0.3;
+/// Each diagonal of a cross holds at least this share of the ink outside the center; a single stroke has one.
+const CROSS_MIN_ARM_SHARE: f64 = 0.15;
 /// A middle less inked than this is blank; it is only noise or a speck.
 const MARK_MIN_INK: f64 = 0.02;
 /// A middle more inked than this but less than filled is neither a dot nor a cross, so blank.
@@ -35,8 +49,9 @@ const PATCH_QUANTILE: f64 = 0.9;
 /// The paper is never taken darker than this share of the page's paper, so a region of filled cells keeps its contrast.
 const MIN_PAPER_SHARE_OF_PAGE: f64 = 0.85;
 
-/// Reads every grid cell as filled, dotted or crossed, or blank. A cell that
-/// is neither clearly one nor clearly blank reads blank, never a false mark.
+/// Reads every grid cell as filled, as dotted (a dot or a cross), or as blank.
+/// A cell that is neither clearly one nor clearly blank reads blank, never a
+/// false mark.
 pub fn read_marks(photo: &RgbImage, lattice: &Lattice) -> Marks {
     let gray = darkest_channel(photo);
     let (width, height) = (lattice.grid_width, lattice.grid_height);
@@ -96,16 +111,31 @@ fn classify(patch: &GrayImage, paper: f64) -> Mark {
     let span = |margin: f64| ((margin * side) as u32, ((1.0 - margin) * side) as u32);
     let (from, to) = span(EDGE_MARGIN);
     let (band_from, band_to) = span(TAIL_BAND_MARGIN);
+    let half = f64::from(to - from) / 2.0;
     let is_ink =
         |x: u32, y: u32| f64::from(patch.get_pixel(x, y).0[0]) < INK_SHARE_OF_PAPER * paper;
     let (mut ink, mut edge, mut band) = (0u32, 0u32, 0u32);
     let (mut low, mut high) = ((to, to), (from, from));
+    // Ink in the top, bottom, left and right halves; off the diagonals; on each diagonal outside the center.
+    let (mut halves, mut off_diagonal, mut arms) = ([0u32; 4], 0u32, [0u32; 2]);
+    let mut off_area = 0u32;
     for y in band_from..band_to {
         for x in band_from..band_to {
+            let middle = (from..to).contains(&x) && (from..to).contains(&y);
+            // Position in the middle, from -1 to 1 on each axis.
+            let u = (f64::from(x) - f64::from(from) + 0.5 - half) / half;
+            let v = (f64::from(y) - f64::from(from) + 0.5 - half) / half;
+            let on_arm = [
+                (u - v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH,
+                (u + v).abs() / 2.0 <= DIAGONAL_HALF_WIDTH,
+            ];
+            let diagonal = on_arm[0] || on_arm[1];
+            if middle && !diagonal {
+                off_area += 1;
+            }
             if !is_ink(x, y) {
                 continue;
             }
-            let middle = (from..to).contains(&x) && (from..to).contains(&y);
             if !middle {
                 band += 1;
                 continue;
@@ -116,14 +146,47 @@ fn classify(patch: &GrayImage, paper: f64) -> Mark {
             }
             low = (low.0.min(x), low.1.min(y));
             high = (high.0.max(x), high.1.max(y));
+            for (count, inside) in halves
+                .iter_mut()
+                .zip([v < 0.0, v >= 0.0, u < 0.0, u >= 0.0])
+            {
+                *count += u32::from(inside);
+            }
+            if !diagonal {
+                off_diagonal += 1;
+            }
+            if u.hypot(v) > CENTER_RADIUS {
+                for (count, inside) in arms.iter_mut().zip(on_arm) {
+                    *count += u32::from(inside);
+                }
+            }
         }
     }
-    let share = f64::from(ink) / f64::from((to - from) * (to - from));
+    let area = f64::from((to - from) * (to - from));
+    let share = f64::from(ink) / area;
+    let ink = f64::from(ink.max(1));
+    // Ink off the diagonals, against what an even spread of the same ink would put there.
+    let spread = f64::from(off_diagonal) / ink / (f64::from(off_area) / area);
     let extent = (high.0.saturating_sub(low.0) + 1).max(high.1.saturating_sub(low.1) + 1);
+    let cross = spread < CROSS_MAX_OFF_DIAGONAL
+        && arms
+            .iter()
+            .all(|&arm| f64::from(arm) >= CROSS_MIN_ARM_SHARE * ink);
+    let one_sided = halves
+        .iter()
+        .any(|&count| f64::from(count) < FILLED_MIN_HALF_SHARE * ink);
     // A stroke from a neighbor reaches the middle's edge and carries on past it.
     let tail = edge > TAIL_MAX_EDGE_PIXELS && band > TAIL_MAX_BAND_PIXELS;
-    if share >= FILLED_MIN_INK {
+    if share >= FILLED_SURE_INK {
         Mark::Filled
+    } else if share >= MARK_MIN_INK && cross {
+        Mark::Dotted
+    } else if share >= FILLED_MIN_INK {
+        if spread >= FILLED_MIN_OFF_DIAGONAL && !one_sided {
+            Mark::Filled
+        } else {
+            Mark::Blank
+        }
     } else if (MARK_MIN_INK..=DOTTED_MAX_INK).contains(&share)
         && f64::from(extent) <= DOTTED_MAX_EXTENT * f64::from(to - from)
         && !tail
@@ -255,6 +318,45 @@ mod tests {
         let (x, y) = cell_origin(3, 4);
         draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(6, 40), BLACK);
         only(&read(&image), &[((3, 3), Mark::Filled)]);
+    }
+
+    #[test]
+    fn a_large_cross_reads_dotted_not_filled() {
+        let mut image = PUZZLE.draw();
+        let (x, y) = cell_origin(2, 2);
+        let (x0, y0, x1, y1) = (
+            (x + 6) as f32,
+            (y + 6) as f32,
+            (x + 34) as f32,
+            (y + 34) as f32,
+        );
+        stroke(&mut image, (x0, y0), (x1, y1), 3.0);
+        stroke(&mut image, (x1, y0), (x0, y1), 3.0);
+        only(&read(&image), &[((2, 2), Mark::Dotted)]);
+    }
+
+    #[test]
+    fn a_wide_spill_from_a_filled_neighbor_reads_blank() {
+        // From 12 px in, up to where the spill alone inks a third of the middle.
+        for width in [12, 15, 18] {
+            let mut image = PUZZLE.draw();
+            PUZZLE.fill_cell(&mut image, 3, 3);
+            let (x, y) = cell_origin(3, 4);
+            draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(width, 40), BLACK);
+            let marks = read(&image);
+            assert_eq!(marks.get(3, 4), Mark::Blank, "spill {width} px in");
+        }
+    }
+
+    #[test]
+    fn a_thick_line_along_the_cell_edge_reads_blank() {
+        for inset in 5..=11 {
+            let mut image = PUZZLE.draw();
+            let (x, y) = cell_origin(5, 5);
+            draw_filled_rect_mut(&mut image, Rect::at(x + inset, y).of_size(4, 40), BLACK);
+            let marks = read(&image);
+            assert_eq!(marks.get(5, 5), Mark::Blank, "line {inset} px in");
+        }
     }
 
     #[test]
