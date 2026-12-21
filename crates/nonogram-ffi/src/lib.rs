@@ -4,6 +4,8 @@
 //! attributes. Every field is named, and every error carries `message`, which
 //! becomes Kotlin's `Exception.message`.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use boltffi::*;
 
 boltffi::scaffolding!();
@@ -102,12 +104,50 @@ pub enum PhotoError {
 /// step, as `nonogram::check_photo` does.
 #[export]
 pub fn check_photo(photo: Vec<u8>) -> Result<PageCheck, PhotoError> {
-    let check = guarded(|| nonogram::check_photo(&photo))?;
-    Ok(PageCheck {
-        verdict: check.verdict.into(),
-        caption: check.caption,
-        overlay: check.overlay,
-    })
+    guarded(|| nonogram::check_photo(&photo)).map(PageCheck::from)
+}
+
+/// A checked photo that gives the step after each hint, as `nonogram::Page` does.
+/// BoltFFI classes are shared across threads, so the page sits behind a lock.
+#[export]
+pub struct Page {
+    inner: Mutex<nonogram::Page>,
+}
+
+#[export]
+impl Page {
+    pub fn new(photo: Vec<u8>) -> Result<Page, PhotoError> {
+        guarded(|| nonogram::Page::check(&photo)).map(|page| Page {
+            inner: Mutex::new(page),
+        })
+    }
+
+    pub fn current(&self) -> PageCheck {
+        self.page().current().clone().into()
+    }
+
+    /// Follows the current hint and returns the next step.
+    pub fn next_hint(&self) -> Result<PageCheck, PhotoError> {
+        guarded(|| self.page().next_hint().cloned()).map(PageCheck::from)
+    }
+}
+
+impl Page {
+    /// The page, even after a panic poisoned the lock. Such a panic is already
+    /// reported as `PhotoError::Internal`; the page may be partway through a step.
+    fn page(&self) -> MutexGuard<'_, nonogram::Page> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl From<nonogram::PageCheck> for PageCheck {
+    fn from(check: nonogram::PageCheck) -> PageCheck {
+        PageCheck {
+            verdict: check.verdict.into(),
+            caption: check.caption,
+            overlay: check.overlay,
+        }
+    }
 }
 
 /// Runs `check`, turning a panic into `PhotoError::Internal`. BoltFFI's
