@@ -9,6 +9,8 @@ import dev.nonogram.ffi.PageVerdict
 import dev.nonogram.ffi.PhotoError
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenTest {
@@ -39,6 +41,27 @@ class ScreenTest {
 
         for (verdict in verdicts) {
             assertEquals("caption", resultFor(verdict, "caption").caption)
+        }
+    }
+
+    @Test
+    fun a_hint_offers_a_next_hint() {
+        val verdict = PageVerdict.Hint(GridCell(0u, 0u), HintKind.FILL, null)
+
+        assertTrue(resultFor(verdict, "caption").canGoOn)
+    }
+
+    @Test
+    fun other_verdicts_offer_no_next_hint() {
+        val verdicts = listOf(
+            PageVerdict.Correction(listOf(GridCell(0u, 1u))),
+            PageVerdict.Solved,
+            PageVerdict.Unreadable(emptyList()),
+            PageVerdict.NoSingleSolution,
+        )
+
+        for (verdict in verdicts) {
+            assertFalse("$verdict", resultFor(verdict, "caption").canGoOn)
         }
     }
 

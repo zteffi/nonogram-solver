@@ -28,6 +28,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
+    // CheckViewModel logs timings; android.util.Log returns defaults in JVM tests.
+    testOptions { unitTests.isReturnDefaultValues = true }
     sourceSets {
         getByName("main") {
             kotlin.directories.add(ffiDist.resolve("kotlin/dev").path)
@@ -44,4 +46,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }

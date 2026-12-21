@@ -94,10 +94,15 @@ private fun App(model: CheckViewModel = viewModel()) {
             when (val screen = model.screen) {
                 Screen.Start -> StartScreen(onTakePhoto, onPickPhoto)
                 Screen.Working -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is Screen.Result -> ResultScreen(screen, onTakePhoto = {
-                    model.startOver()
-                    onTakePhoto()
-                })
+                is Screen.Result -> ResultScreen(
+                    screen,
+                    busy = model.busy,
+                    onNextHint = model::nextHint,
+                    onTakePhoto = {
+                        model.startOver()
+                        onTakePhoto()
+                    },
+                )
                 is Screen.Error -> ErrorScreen(screen, onTakePhoto = {
                     model.startOver()
                     onTakePhoto()
@@ -121,7 +126,12 @@ private fun StartScreen(onTakePhoto: () -> Unit, onPickPhoto: () -> Unit) {
 }
 
 @Composable
-private fun ResultScreen(result: Screen.Result, onTakePhoto: () -> Unit) {
+private fun ResultScreen(
+    result: Screen.Result,
+    busy: Boolean,
+    onNextHint: () -> Unit,
+    onTakePhoto: () -> Unit,
+) {
     val overlay by produceState<ImageBitmap?>(null, result) {
         value = withContext(Dispatchers.Default) {
             val bytes = result.overlay
@@ -138,6 +148,9 @@ private fun ResultScreen(result: Screen.Result, onTakePhoto: () -> Unit) {
             overlay?.let { ZoomableImage(it) } ?: CircularProgressIndicator()
         }
         Text(result.caption, style = MaterialTheme.typography.bodyLarge)
+        if (result.canGoOn) {
+            Button(onClick = onNextHint, Modifier.fillMaxWidth(), enabled = !busy) { Text("Next hint") }
+        }
         Button(onClick = onTakePhoto, Modifier.fillMaxWidth()) { Text("Take another photo") }
     }
 }
