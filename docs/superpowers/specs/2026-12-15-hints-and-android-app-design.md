@@ -152,7 +152,7 @@ The CLI gets `nonogram hint PHOTO [--out DIR]`. As built, it writes `<photo name
 
 A new crate, `crates/nonogram-ffi`, exports `check_photo` and the types it returns through BoltFFI. `boltffi pack android` generates the Kotlin bindings and `libnonogram_ffi.so` for `arm64-v8a`. The model stays embedded in the library, as it is today.
 
-Only `check_photo` crosses the boundary. `solve_photo`, `render_overlay` and `clue_file_text` stay Rust-only, so a hand-edited `Report` can't reach them from Kotlin. Before the bindings, make `Puzzle::lattice()` crate-private, since `Lattice` has `usize` fields BoltFFI can't carry. The original spec asks to check that BoltFFI supports every exported type. Do that first, with a spike if needed, and flatten whatever it can't carry.
+Only `check_photo` crosses the boundary. `solve_photo`, `render_overlay` and `clue_file_text` stay Rust-only, so a hand-edited `Report` can't reach them from Kotlin. As built, `nonogram-ffi` defines its own copies of the types `check_photo` returns and converts the facade's into them, so no facade type crosses the boundary and `Puzzle::lattice()` stays public; `crates/nonogram/tests/check_photo.rs` uses it. The original spec asks to check that BoltFFI supports every exported type. Do that first, with a spike if needed, and flatten whatever it can't carry.
 
 **What the spike found (BoltFFI 0.32.1, 2026-12-21).** A scratch crate with the shapes `check_photo` returns went through `boltffi pack android --release --deny-skipped` with nothing skipped:
 
@@ -161,6 +161,8 @@ Only `check_photo` crosses the boundary. `solve_photo`, `render_overlay` and `cl
 - `Result<T, E>` with a `#[data]` error enum becomes a function that returns `T` and throws `E`, a sealed class extending `Exception`. Kotlin's `Exception.message` is filled only by a variant field named `message`, so every error variant should carry one.
 - The JNI glue is compiled into `lib<crate>.so`, so the app needs only `jniLibs/arm64-v8a/` and the one generated `.kt` file, no CMake. Set `architectures = ["arm64"]` under `[targets.android]` in `boltffi.toml`; by default BoltFFI also builds for `x86_64` and `x86`, and those builds fail here.
 - The spike's release library was 5.7 MB, unstripped.
+- The crate needs `staticlib` among its crate types: BoltFFI links the Android library from the static archive and the JNI glue, not from the `cdylib`.
+- As built, `libnonogram_ffi.so` is 36.9 MB unstripped and 19.9 MB stripped, with the model embedded. It needs only `libc`, `libm`, `libdl` and `liblog`.
 
 So `crates/nonogram-ffi` can mirror the facade's types closely. It still defines its own, so `nonogram` needs no BoltFFI attributes, and it uses named fields everywhere.
 

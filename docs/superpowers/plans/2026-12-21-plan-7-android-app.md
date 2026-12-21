@@ -30,11 +30,11 @@
 - [x] 3. Record the findings in the spec's Android section, then delete the scratch crate.
 
 ## Task 3: `crates/nonogram-ffi`
-- [ ] 1. Define its own FFI types (`FfiPageCheck`, `FfiVerdict`, `FfiCell`, `FfiLine`, `FfiClue`, `FfiPhotoError`), flattened to whatever the spike showed BoltFFI carries, and `From` conversions from the `nonogram` types.
-- [ ] 2. Export one function, `check_photo(photo: Vec<u8>) -> Result<FfiPageCheck, FfiPhotoError>`, with the error message as a string.
-- [ ] 3. Because only FFI types cross, `Puzzle::lattice()` stays public; `crates/nonogram/tests/check_photo.rs` uses it. This departs from the spec, which I'll update.
-- [ ] 4. Tests (TDD): conversion of every verdict and error variant, plus one fixture photo through the exported function on the host.
-- [ ] 5. Optional: build with `--release` and `strip`, and record the `.so` size.
+- [x] 1. Define its own FFI types (`PageCheck`, `PageVerdict`, `GridCell`, `GridLine`, `Clue`, `PhotoError`, `Axis`, `HintKind`; no `Ffi` prefix, since Kotlin sees only these), flattened to whatever the spike showed BoltFFI carries, and `From` conversions from the `nonogram` types.
+- [x] 2. Export one function, `check_photo(photo: Vec<u8>) -> Result<PageCheck, PhotoError>`; every `PhotoError` variant carries `message`.
+- [x] 3. Because only FFI types cross, `Puzzle::lattice()` stays public; `crates/nonogram/tests/check_photo.rs` uses it. This departs from the spec, which I'll update.
+- [x] 4. Tests (TDD): conversion of every verdict and error variant, plus one fixture photo through the exported function on the host.
+- [x] 5. Optional: build with `--release` and `strip`, and record the `.so` size.
 
 ## Task 4: the Gradle project in `android/`
 - [ ] 1. Kotlin, Jetpack Compose, one activity, `minSdk 29`, `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`, which Compose BOM 2026.12.00 needs), `targetSdk 37`, `arm64-v8a` only.
@@ -45,7 +45,7 @@
 - [ ] 1. Start: **Take photo** (camera intent to a temporary `FileProvider` file) and **Pick from gallery** (system photo picker).
 - [ ] 2. Working: a spinner while `check_photo` runs on `Dispatchers.Default`.
 - [ ] 3. Result: the overlay with pinch-to-zoom, the caption, and **Take another photo**.
-- [ ] 4. Error: the `FfiPhotoError` message and **Take another photo**.
+- [ ] 4. Error: the `PhotoError` message and **Take another photo**.
 - [ ] 5. Delete the temporary photo after each check; nothing is saved.
 - [ ] 6. A JVM unit test maps each verdict to what the result screen shows. No UI tests.
 

@@ -1,0 +1,348 @@
+//! `check_photo` for Kotlin, through BoltFFI.
+//!
+//! These types mirror the `nonogram` facade's, so the facade needs no BoltFFI
+//! attributes. Every field is named, and every error carries `message`, which
+//! becomes Kotlin's `Exception.message`.
+
+use boltffi::*;
+
+boltffi::scaffolding!();
+
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Row,
+    Column,
+}
+
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintKind {
+    Fill,
+    Dot,
+}
+
+/// 0-based.
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridCell {
+    pub row: u32,
+    pub column: u32,
+}
+
+/// 0-based.
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridLine {
+    pub axis: Axis,
+    pub index: u32,
+}
+
+/// A clue number and where it is: its line, 0-based, and its index in the line.
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clue {
+    pub axis: Axis,
+    pub line: u32,
+    pub index: u32,
+    pub value: u32,
+}
+
+#[data]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageVerdict {
+    /// Every wrong cell, row by row.
+    Correction {
+        cells: Vec<GridCell>,
+    },
+    /// `line` is `None` when no single row or column proves the cell.
+    Hint {
+        cell: GridCell,
+        kind: HintKind,
+        line: Option<GridLine>,
+    },
+    Solved,
+    /// The doubtful clues.
+    Unreadable {
+        clues: Vec<Clue>,
+    },
+    NoSingleSolution,
+}
+
+/// What `check_photo` found, ready to show.
+#[data]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageCheck {
+    pub verdict: PageVerdict,
+    pub caption: String,
+    /// The upright photo with the verdict drawn on it, as a JPEG.
+    pub overlay: Vec<u8>,
+}
+
+/// `message` is the facade error's `Display`.
+#[data]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PhotoError {
+    #[error("{message}")]
+    ImageDecode { message: String },
+    #[error("{message}")]
+    NoPuzzleFound { message: String },
+    #[error("{message}")]
+    ModelLoad { message: String },
+    #[error("{message}")]
+    BadClues { message: String },
+    #[error("{message}")]
+    CluesDontFit { message: String },
+}
+
+/// Finds the puzzle in a JPEG or PNG of a partly solved page and picks one
+/// step, as `nonogram::check_photo` does.
+#[export]
+pub fn check_photo(photo: Vec<u8>) -> Result<PageCheck, PhotoError> {
+    let check = nonogram::check_photo(&photo)?;
+    Ok(PageCheck {
+        verdict: check.verdict.into(),
+        caption: check.caption,
+        overlay: check.overlay,
+    })
+}
+
+impl From<nonogram::Axis> for Axis {
+    fn from(axis: nonogram::Axis) -> Axis {
+        match axis {
+            nonogram::Axis::Row => Axis::Row,
+            nonogram::Axis::Column => Axis::Column,
+        }
+    }
+}
+
+impl From<nonogram::HintKind> for HintKind {
+    fn from(kind: nonogram::HintKind) -> HintKind {
+        match kind {
+            nonogram::HintKind::Fill => HintKind::Fill,
+            nonogram::HintKind::Dot => HintKind::Dot,
+        }
+    }
+}
+
+impl From<nonogram::GridCell> for GridCell {
+    fn from(cell: nonogram::GridCell) -> GridCell {
+        GridCell {
+            row: cell.row,
+            column: cell.column,
+        }
+    }
+}
+
+impl From<nonogram::GridLine> for GridLine {
+    fn from(line: nonogram::GridLine) -> GridLine {
+        GridLine {
+            axis: line.axis.into(),
+            index: line.index,
+        }
+    }
+}
+
+impl From<nonogram::Clue> for Clue {
+    fn from(clue: nonogram::Clue) -> Clue {
+        Clue {
+            axis: clue.axis.into(),
+            line: clue.line,
+            index: clue.index,
+            value: clue.value,
+        }
+    }
+}
+
+impl From<nonogram::PageVerdict> for PageVerdict {
+    fn from(verdict: nonogram::PageVerdict) -> PageVerdict {
+        match verdict {
+            nonogram::PageVerdict::Correction { cells } => PageVerdict::Correction {
+                cells: cells.into_iter().map(GridCell::from).collect(),
+            },
+            nonogram::PageVerdict::Hint { cell, kind, line } => PageVerdict::Hint {
+                cell: cell.into(),
+                kind: kind.into(),
+                line: line.map(GridLine::from),
+            },
+            nonogram::PageVerdict::Solved => PageVerdict::Solved,
+            nonogram::PageVerdict::Unreadable { clues } => PageVerdict::Unreadable {
+                clues: clues.into_iter().map(Clue::from).collect(),
+            },
+            nonogram::PageVerdict::NoSingleSolution => PageVerdict::NoSingleSolution,
+        }
+    }
+}
+
+impl From<nonogram::PhotoError> for PhotoError {
+    fn from(error: nonogram::PhotoError) -> PhotoError {
+        let message = error.to_string();
+        match error {
+            nonogram::PhotoError::ImageDecode(_) => PhotoError::ImageDecode { message },
+            nonogram::PhotoError::NoPuzzleFound(_) => PhotoError::NoPuzzleFound { message },
+            nonogram::PhotoError::ModelLoad(_) => PhotoError::ModelLoad { message },
+            nonogram::PhotoError::BadClues(_) => PhotoError::BadClues { message },
+            nonogram::PhotoError::CluesDontFit { .. } => PhotoError::CluesDontFit { message },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nonogram::Reason;
+
+    #[test]
+    fn a_correction_keeps_its_cells_in_order() {
+        let verdict = nonogram::PageVerdict::Correction {
+            cells: vec![
+                nonogram::GridCell { row: 0, column: 3 },
+                nonogram::GridCell { row: 2, column: 1 },
+            ],
+        };
+
+        assert_eq!(
+            PageVerdict::from(verdict),
+            PageVerdict::Correction {
+                cells: vec![
+                    GridCell { row: 0, column: 3 },
+                    GridCell { row: 2, column: 1 }
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn a_hint_keeps_its_cell_kind_and_line() {
+        let verdict = nonogram::PageVerdict::Hint {
+            cell: nonogram::GridCell { row: 4, column: 7 },
+            kind: nonogram::HintKind::Dot,
+            line: Some(nonogram::GridLine {
+                axis: nonogram::Axis::Column,
+                index: 7,
+            }),
+        };
+
+        assert_eq!(
+            PageVerdict::from(verdict),
+            PageVerdict::Hint {
+                cell: GridCell { row: 4, column: 7 },
+                kind: HintKind::Dot,
+                line: Some(GridLine {
+                    axis: Axis::Column,
+                    index: 7
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn a_hint_that_isnt_a_logical_step_has_no_line() {
+        let verdict = nonogram::PageVerdict::Hint {
+            cell: nonogram::GridCell { row: 1, column: 0 },
+            kind: nonogram::HintKind::Fill,
+            line: None,
+        };
+
+        assert_eq!(
+            PageVerdict::from(verdict),
+            PageVerdict::Hint {
+                cell: GridCell { row: 1, column: 0 },
+                kind: HintKind::Fill,
+                line: None
+            }
+        );
+    }
+
+    #[test]
+    fn solved_and_no_single_solution_carry_over() {
+        assert_eq!(
+            PageVerdict::from(nonogram::PageVerdict::Solved),
+            PageVerdict::Solved
+        );
+        assert_eq!(
+            PageVerdict::from(nonogram::PageVerdict::NoSingleSolution),
+            PageVerdict::NoSingleSolution
+        );
+    }
+
+    #[test]
+    fn unreadable_keeps_where_each_doubtful_clue_is_and_its_value() {
+        let verdict = nonogram::PageVerdict::Unreadable {
+            clues: vec![nonogram::Clue {
+                axis: nonogram::Axis::Row,
+                line: 5,
+                index: 1,
+                value: 13,
+                confidence: 0.4,
+                doubtful: true,
+                slot: Some(2),
+            }],
+        };
+
+        assert_eq!(
+            PageVerdict::from(verdict),
+            PageVerdict::Unreadable {
+                clues: vec![Clue {
+                    axis: Axis::Row,
+                    line: 5,
+                    index: 1,
+                    value: 13
+                }],
+            }
+        );
+    }
+
+    #[test]
+    fn every_error_keeps_the_facades_message() {
+        let cases = [
+            (
+                nonogram::PhotoError::ImageDecode("bad JPEG".into()),
+                PhotoError::ImageDecode {
+                    message: "bad JPEG".into(),
+                },
+            ),
+            (
+                nonogram::PhotoError::NoPuzzleFound(Reason::NoGrid),
+                PhotoError::NoPuzzleFound {
+                    message: "no puzzle found: nothing in the photo looks like a grid".into(),
+                },
+            ),
+            (
+                nonogram::PhotoError::ModelLoad("no model".into()),
+                PhotoError::ModelLoad {
+                    message: "no model".into(),
+                },
+            ),
+            (
+                nonogram::PhotoError::BadClues("line 3".into()),
+                PhotoError::BadClues {
+                    message: "the clues file: line 3".into(),
+                },
+            ),
+            (
+                nonogram::PhotoError::CluesDontFit {
+                    clues_width: 10,
+                    clues_height: 15,
+                    grid_width: 15,
+                    grid_height: 15,
+                },
+                PhotoError::CluesDontFit {
+                    message: "the clues describe a 10x15 puzzle, but the photo shows 15x15".into(),
+                },
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(PhotoError::from(error), expected);
+        }
+    }
+
+    #[test]
+    fn an_errors_display_is_its_message() {
+        let error = PhotoError::NoPuzzleFound {
+            message: "no puzzle found: x".into(),
+        };
+
+        assert_eq!(error.to_string(), "no puzzle found: x");
+    }
+}

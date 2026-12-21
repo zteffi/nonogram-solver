@@ -1,0 +1,15 @@
+[package]
+name = "nonogram-ffi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# BoltFFI links the Android library from the static archive.
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+nonogram.workspace = true
+boltffi.workspace = true
+thiserror.workspace = true

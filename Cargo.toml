@@ -15,6 +15,8 @@ nonogram = { path = "crates/nonogram" }
 # solve.rs depends on how this version's search stops early.
 nonogrid = { version = "=0.7.3", default-features = false }
 thiserror = "2.0"
+# The `boltffi` CLI that generates the bindings must be the same version.
+boltffi = "=0.32.1"
 tract-onnx = "0.23"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }

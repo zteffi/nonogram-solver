@@ -1,0 +1,23 @@
+# `boltffi pack android --release`, run from this directory, writes the Kotlin
+# bindings and the arm64 library to dist/android/.
+
+[package]
+name = "nonogram_ffi"
+
+[targets.apple]
+enabled = false
+
+[targets.wasm]
+enabled = false
+
+[targets.android]
+enabled = true
+output = "dist/android"
+min_sdk = 29
+# The Pixel is arm64. The default also builds x86 and x86_64.
+architectures = ["arm64"]
+
+[targets.android.kotlin]
+package = "dev.nonogram.ffi"
+api_style = "top_level"
+error_style = "throwing"
