@@ -40,6 +40,26 @@ class CheckViewModelTest {
         }
     }
 
+    /** Plays back `steps`: `current()` is the step reached, and `nextHint()` moves to the next one. */
+    private class ScriptedPage(private val steps: List<PageCheck>) : HintSource {
+        var nextHints = 0
+
+        override fun current() = steps[nextHints]
+
+        override fun nextHint(): PageCheck {
+            nextHints += 1
+            return current()
+        }
+
+        override fun close() {}
+    }
+
+    private fun fill(caption: String) =
+        PageCheck(PageVerdict.Hint(GridCell(0u, 0u), HintKind.FILL, null), caption, byteArrayOf())
+
+    private fun dot(caption: String) =
+        PageCheck(PageVerdict.Hint(GridCell(0u, 0u), HintKind.DOT, null), caption, byteArrayOf())
+
     private val page = FakePage()
     private val model = CheckViewModel(open = { page }, worker = dispatcher)
 
@@ -86,5 +106,46 @@ class CheckViewModelTest {
 
         assertEquals(1, page.closes)
         assertEquals(Screen.Start, model.screen)
+    }
+
+    @Test
+    fun next_hint_skips_dot_hints_until_a_fill() = runTest(dispatcher) {
+        val scripted = ScriptedPage(listOf(fill("fill 1"), dot("dot 1"), dot("dot 2"), fill("fill 2")))
+        val model = CheckViewModel(open = { scripted }, worker = dispatcher)
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        model.nextHint()
+        advanceUntilIdle()
+
+        assertEquals("fill 2", (model.screen as Screen.Result).caption)
+        assertEquals(3, scripted.nextHints)
+    }
+
+    @Test
+    fun the_first_check_skips_dot_hints() = runTest(dispatcher) {
+        val scripted = ScriptedPage(listOf(dot("dot 1"), fill("fill 1")))
+        val model = CheckViewModel(open = { scripted }, worker = dispatcher)
+
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        assertEquals("fill 1", (model.screen as Screen.Result).caption)
+    }
+
+    @Test
+    fun skipping_dots_stops_when_the_puzzle_is_solved() = runTest(dispatcher) {
+        val solved = PageCheck(PageVerdict.Solved, "Solved.", byteArrayOf())
+        val scripted = ScriptedPage(listOf(fill("fill 1"), dot("dot 1"), solved))
+        val model = CheckViewModel(open = { scripted }, worker = dispatcher)
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        model.nextHint()
+        advanceUntilIdle()
+
+        val screen = model.screen as Screen.Result
+        assertEquals("Solved.", screen.caption)
+        assertEquals(false, screen.canGoOn)
     }
 }

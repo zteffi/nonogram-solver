@@ -7,6 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.nonogram.ffi.HintKind
+import dev.nonogram.ffi.PageCheck
+import dev.nonogram.ffi.PageVerdict
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,7 @@ class CheckViewModel(
             var opened: HintSource? = null
             val shown = withContext(worker) {
                 native.withLock {
-                    timed("photo checked") { screenFor { open(read()).also { opened = it }.current() } }
+                    timed("photo checked") { screenFor { open(read()).also { opened = it }.untilFill() } }
                 }
             }
             if (checked == generation) {
@@ -63,7 +66,7 @@ class CheckViewModel(
         val checked = generation
         viewModelScope.launch {
             val shown = withContext(worker) {
-                native.withLock { timed("next hint") { screenFor { page.nextHint() } } }
+                native.withLock { timed("next hint") { screenFor { page.nextHint().let { page.untilFill(it) } } } }
             }
             if (checked == generation) {
                 screen = shown
@@ -91,6 +94,18 @@ class CheckViewModel(
     /** Closes the page once no call on it is running. Outlives viewModelScope, for onCleared. */
     private fun closeLater(page: HintSource) {
         CoroutineScope(worker).launch { native.withLock { page.close() } }
+    }
+
+    /**
+     * Follows dot hints until the step is a fill or no hint at all, so each
+     * step shown adds a filled cell. The followed dots stay drawn faintly.
+     */
+    private fun HintSource.untilFill(start: PageCheck = current()): PageCheck {
+        var check = start
+        while ((check.verdict as? PageVerdict.Hint)?.kind == HintKind.DOT) {
+            check = nextHint()
+        }
+        return check
     }
 
     private inline fun <T> timed(what: String, block: () -> T): T {

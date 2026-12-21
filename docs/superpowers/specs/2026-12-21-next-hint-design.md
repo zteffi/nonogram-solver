@@ -14,6 +14,8 @@ When the result is a hint, the result screen gets a **Next hint** button above *
 - Picks the next step from the page in the photo plus those cells, with the same rules as the first hint.
 - Redraws the overlay. The earlier hints are drawn in a fainter blue, and the new hint is drawn as a first hint is. The caption is the new hint's caption. As built, no line is tinted: the owner found the tinted row or column confusing, and the caption already names it.
 
+As built, the app follows dot hints on its own: after the first check and after each tap, it keeps asking for the next step while the step is a dot, so every step shown adds a filled cell. The skipped dots stay drawn faintly. This lives in the app only; the facade still returns dot hints.
+
 When the steps reach a solved puzzle, the verdict is `Solved`, the caption reads "Solved." and the button disappears. Only hints get the button: corrections, unreadable clues and puzzles without a single solution don't.
 
 ```
