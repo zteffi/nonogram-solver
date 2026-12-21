@@ -65,13 +65,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(model: CheckViewModel = viewModel()) {
     val activity = LocalActivity.current as MainActivity
-    var capture by remember { mutableStateOf<Pair<File, Uri>?>(null) }
-
+    // The capture path is fixed, so the callback rebuilds it: state kept here
+    // would be lost if the activity is recreated while the camera is open.
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val (file, uri) = capture ?: return@rememberLauncherForActivityResult
-        capture = null
+        val (file, uri) = activity.capturePhoto()
         if (taken) {
-            model.check { activity.readPhoto(uri).also { file.delete() } }
+            model.check {
+                try {
+                    activity.readPhoto(uri)
+                } finally {
+                    file.delete()
+                }
+            }
         } else {
             file.delete()
         }
@@ -79,11 +84,7 @@ private fun App(model: CheckViewModel = viewModel()) {
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.check { activity.readPhoto(uri) }
     }
-    val onTakePhoto = {
-        val next = activity.capturePhoto()
-        capture = next
-        takePhoto.launch(next.second)
-    }
+    val onTakePhoto = { takePhoto.launch(activity.capturePhoto().second) }
     val onPickPhoto = {
         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
@@ -123,7 +124,13 @@ private fun StartScreen(onTakePhoto: () -> Unit, onPickPhoto: () -> Unit) {
 private fun ResultScreen(result: Screen.Result, onTakePhoto: () -> Unit) {
     val overlay by produceState<ImageBitmap?>(null, result) {
         value = withContext(Dispatchers.Default) {
-            BitmapFactory.decodeByteArray(result.overlay, 0, result.overlay.size)?.asImageBitmap()
+            val bytes = result.overlay
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
         }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {

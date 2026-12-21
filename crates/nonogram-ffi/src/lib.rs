@@ -93,18 +93,39 @@ pub enum PhotoError {
     BadClues { message: String },
     #[error("{message}")]
     CluesDontFit { message: String },
+    /// A panic in the Rust code, caught before it reaches JNI.
+    #[error("{message}")]
+    Internal { message: String },
 }
 
 /// Finds the puzzle in a JPEG or PNG of a partly solved page and picks one
 /// step, as `nonogram::check_photo` does.
 #[export]
 pub fn check_photo(photo: Vec<u8>) -> Result<PageCheck, PhotoError> {
-    let check = nonogram::check_photo(&photo)?;
+    let check = guarded(|| nonogram::check_photo(&photo))?;
     Ok(PageCheck {
         verdict: check.verdict.into(),
         caption: check.caption,
         overlay: check.overlay,
     })
+}
+
+/// Runs `check`, turning a panic into `PhotoError::Internal`. BoltFFI's
+/// exports don't catch panics, and one unwinding into JNI aborts the app.
+fn guarded<T>(check: impl FnOnce() -> Result<T, nonogram::PhotoError>) -> Result<T, PhotoError> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)) {
+        Ok(result) => result.map_err(PhotoError::from),
+        Err(payload) => {
+            let what = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".into());
+            Err(PhotoError::Internal {
+                message: format!("internal error: {what}"),
+            })
+        }
+    }
 }
 
 impl From<nonogram::Axis> for Axis {
@@ -335,6 +356,31 @@ mod tests {
         for (error, expected) in cases {
             assert_eq!(PhotoError::from(error), expected);
         }
+    }
+
+    #[test]
+    fn a_panic_becomes_an_internal_error_with_its_message() {
+        let result: Result<(), PhotoError> = guarded(|| panic!("index out of bounds: 7"));
+
+        assert_eq!(
+            result,
+            Err(PhotoError::Internal {
+                message: "internal error: index out of bounds: 7".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_facade_error_passes_through_guarded() {
+        let result: Result<(), PhotoError> =
+            guarded(|| Err(nonogram::PhotoError::ModelLoad("no model".into())));
+
+        assert_eq!(
+            result,
+            Err(PhotoError::ModelLoad {
+                message: "no model".into()
+            })
+        );
     }
 
     #[test]
