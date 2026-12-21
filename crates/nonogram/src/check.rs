@@ -1,7 +1,11 @@
 //! Checks a photo of a partly solved page and draws one step on it.
 
-use nonogram_core::{Axis, Clues, HintKind, Solution, Verdict, check_page};
-use nonogram_vision::{cross_cell, dot_cell, fill_cells, read_marks, tint_line};
+use image::RgbImage;
+use nonogram_core::{Axis, Clues, Hint, HintKind, Mark, Marks, Solution, Verdict, check_page};
+use nonogram_vision::{
+    Lattice, cross_cell, dot_cell, faint_dot_cell, fill_cells, fill_cells_faint, read_marks,
+    tint_line,
+};
 
 use crate::overlay::{encode, outline_doubtful};
 use crate::report::{Clue, Outcome, PhotoError};
@@ -62,66 +66,177 @@ impl GridCell {
 /// Finds the puzzle in a JPEG or PNG of a partly solved page and picks one
 /// step: a correction when a mark is wrong, otherwise a hint for one cell.
 pub fn check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError> {
-    let mut image = decode(photo)?;
-    let Solved {
-        report,
-        lattice,
-        clues,
-    } = solve_image(&image, None)?;
+    Page::check(photo).map(Page::into_current)
+}
 
-    let doubtful: Vec<Clue> = report
-        .clues
-        .iter()
-        .filter(|clue| clue.doubtful)
-        .copied()
-        .collect();
-    let verdict = if !doubtful.is_empty() {
-        outline_doubtful(&mut image, &lattice, &doubtful);
-        PageVerdict::Unreadable { clues: doubtful }
-    } else if let Outcome::Unique { filled } = report.outcome {
-        let solution = Solution::new(lattice.grid_width, lattice.grid_height, filled);
-        let marks = read_marks(&image, &lattice);
-        match check_page(&clues, &solution, &marks) {
-            Verdict::Correction { cells } => {
-                for &(row, column) in &cells {
-                    cross_cell(&mut image, &lattice, row, column);
-                }
-                PageVerdict::Correction {
-                    cells: cells.into_iter().map(GridCell::new).collect(),
+/// A checked photo that can give the step after each hint, as if the owner
+/// had followed every hint so far.
+pub struct Page {
+    /// The upright photo with nothing drawn on it.
+    photo: RgbImage,
+    lattice: Lattice,
+    clues: Clues,
+    /// The solution and the marks with every followed hint, when every clue
+    /// was read and they have a single solution.
+    puzzle: Option<(Solution, Marks)>,
+    followed: Vec<Hint>,
+    /// The current verdict's hint, when it is one.
+    hint: Option<Hint>,
+    current: PageCheck,
+}
+
+impl Page {
+    /// Checks the photo as `check_photo` does, and keeps what the next hints need.
+    pub fn check(photo: &[u8]) -> Result<Page, PhotoError> {
+        let image = decode(photo)?;
+        let Solved {
+            report,
+            lattice,
+            clues,
+        } = solve_image(&image, None)?;
+
+        let doubtful: Vec<Clue> = report
+            .clues
+            .iter()
+            .filter(|clue| clue.doubtful)
+            .copied()
+            .collect();
+        let (puzzle, verdict, hint) = if !doubtful.is_empty() {
+            (None, PageVerdict::Unreadable { clues: doubtful }, None)
+        } else if let Outcome::Unique { filled } = report.outcome {
+            let solution = Solution::new(lattice.grid_width, lattice.grid_height, filled);
+            let marks = read_marks(&image, &lattice);
+            let (verdict, hint) = page_verdict(check_page(&clues, &solution, &marks));
+            (Some((solution, marks)), verdict, hint)
+        } else {
+            (None, PageVerdict::NoSingleSolution, None)
+        };
+
+        let mut page = Page {
+            photo: image,
+            lattice,
+            clues,
+            puzzle,
+            followed: Vec::new(),
+            hint: None,
+            current: PageCheck {
+                verdict: PageVerdict::Solved,
+                caption: String::new(),
+                overlay: Vec::new(),
+            },
+        };
+        page.show(verdict, hint)?;
+        Ok(page)
+    }
+
+    pub fn current(&self) -> &PageCheck {
+        &self.current
+    }
+
+    pub fn into_current(self) -> PageCheck {
+        self.current
+    }
+
+    /// Follows the current hint and picks the next step. Any other verdict
+    /// stays as it is. Fails only when the overlay can't be encoded.
+    pub fn next_hint(&mut self) -> Result<&PageCheck, PhotoError> {
+        let (Some(hint), Some((solution, marks))) = (self.hint, self.puzzle.as_mut()) else {
+            return Ok(&self.current);
+        };
+        follow(marks, &hint);
+        let (verdict, next) = page_verdict(check_page(&self.clues, solution, marks));
+        self.followed.push(hint);
+        self.show(verdict, next)?;
+        Ok(&self.current)
+    }
+
+    fn show(&mut self, verdict: PageVerdict, hint: Option<Hint>) -> Result<(), PhotoError> {
+        self.current = PageCheck {
+            caption: caption(&verdict, &self.clues),
+            overlay: encode(&self.draw(&verdict))?,
+            verdict,
+        };
+        self.hint = hint;
+        Ok(())
+    }
+
+    /// A clean copy of the photo with the followed hints drawn faintly and
+    /// the verdict drawn on top.
+    fn draw(&self, verdict: &PageVerdict) -> RgbImage {
+        let (mut image, lattice) = (self.photo.clone(), &self.lattice);
+        let cell = |row: u32, column: u32| row as usize * lattice.grid_width + column as usize;
+
+        let mut faint = vec![false; lattice.grid_width * lattice.grid_height];
+        for hint in &self.followed {
+            match hint.kind {
+                HintKind::Fill => faint[hint.row * lattice.grid_width + hint.column] = true,
+                HintKind::Dot => faint_dot_cell(&mut image, lattice, hint.row, hint.column),
+            }
+        }
+        fill_cells_faint(&mut image, lattice, &faint);
+
+        match verdict {
+            PageVerdict::Correction { cells } => {
+                for c in cells {
+                    cross_cell(&mut image, lattice, c.row as usize, c.column as usize);
                 }
             }
-            Verdict::Hint(hint) => {
-                if let Some((axis, line)) = hint.line {
-                    tint_line(&mut image, &lattice, axis, line);
+            PageVerdict::Hint {
+                cell: c,
+                kind,
+                line,
+            } => {
+                if let Some(line) = line {
+                    tint_line(&mut image, lattice, line.axis, line.index as usize);
                 }
-                match hint.kind {
+                match kind {
                     HintKind::Fill => {
                         let mut filled = vec![false; lattice.grid_width * lattice.grid_height];
-                        filled[hint.row * lattice.grid_width + hint.column] = true;
-                        fill_cells(&mut image, &lattice, &filled);
+                        filled[cell(c.row, c.column)] = true;
+                        fill_cells(&mut image, lattice, &filled);
                     }
-                    HintKind::Dot => dot_cell(&mut image, &lattice, hint.row, hint.column),
-                }
-                PageVerdict::Hint {
-                    cell: GridCell::new((hint.row, hint.column)),
-                    kind: hint.kind,
-                    line: hint.line.map(|(axis, index)| GridLine {
-                        axis,
-                        index: index as u32,
-                    }),
+                    HintKind::Dot => {
+                        dot_cell(&mut image, lattice, c.row as usize, c.column as usize)
+                    }
                 }
             }
-            Verdict::Solved => PageVerdict::Solved,
+            PageVerdict::Unreadable { clues } => outline_doubtful(&mut image, lattice, clues),
+            PageVerdict::Solved | PageVerdict::NoSingleSolution => {}
         }
-    } else {
-        PageVerdict::NoSingleSolution
-    };
+        image
+    }
+}
 
-    Ok(PageCheck {
-        caption: caption(&verdict, &clues),
-        verdict,
-        overlay: encode(&image)?,
-    })
+/// The facade's verdict for `check_page`'s, and the hint to follow next, if any.
+fn page_verdict(verdict: Verdict) -> (PageVerdict, Option<Hint>) {
+    match verdict {
+        Verdict::Correction { cells } => (
+            PageVerdict::Correction {
+                cells: cells.into_iter().map(GridCell::new).collect(),
+            },
+            None,
+        ),
+        Verdict::Hint(hint) => (
+            PageVerdict::Hint {
+                cell: GridCell::new((hint.row, hint.column)),
+                kind: hint.kind,
+                line: hint.line.map(|(axis, index)| GridLine {
+                    axis,
+                    index: index as u32,
+                }),
+            },
+            Some(hint),
+        ),
+        Verdict::Solved => (PageVerdict::Solved, None),
+    }
+}
+
+/// Marks the hint's cell as the owner would after following it.
+fn follow(marks: &mut Marks, hint: &Hint) {
+    marks.cells[hint.row * marks.width + hint.column] = match hint.kind {
+        HintKind::Fill => Mark::Filled,
+        HintKind::Dot => Mark::Dotted,
+    };
 }
 
 /// The sentence shown under the overlay.
@@ -186,6 +301,35 @@ mod tests {
             cell: GridCell { row: 0, column: 0 },
             kind,
             line: Some(GridLine { axis, index }),
+        }
+    }
+
+    /// Starting from a blank page, following every hint reaches `Solved`, and every hint agrees with the solution.
+    #[test]
+    fn following_hints_reaches_the_solution() {
+        // The diagonal from check_page.rs's fallback test: no line proves a cell on a blank page,
+        // so the first hint is a fallback with no line.
+        let clues = Clues {
+            rows: vec![vec![1], vec![1]],
+            columns: vec![vec![1], vec![1]],
+        };
+        let solution = Solution::new(2, 2, vec![true, false, false, true]);
+        let mut marks = Marks::blank(2, 2);
+        let mut steps = 0;
+        loop {
+            match check_page(&clues, &solution, &marks) {
+                Verdict::Solved => break,
+                Verdict::Hint(hint) => {
+                    assert_eq!(
+                        solution.is_filled(hint.row, hint.column),
+                        hint.kind == HintKind::Fill
+                    );
+                    follow(&mut marks, &hint);
+                }
+                other => panic!("{other:?}"),
+            }
+            steps += 1;
+            assert!(steps <= 4, "more steps than cells");
         }
     }
 

@@ -6,7 +6,7 @@ mod overlay;
 mod report;
 mod solve;
 
-pub use check::{GridCell, GridLine, PageCheck, PageVerdict, check_photo};
+pub use check::{GridCell, GridLine, Page, PageCheck, PageVerdict, check_photo};
 pub use nonogram_core::{Axis, HintKind};
 pub use nonogram_vision::{Orientation, Point, Reason};
 pub use overlay::render_overlay;
