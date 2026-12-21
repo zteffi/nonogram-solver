@@ -1,0 +1,45 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The Kotlin bindings and libnonogram_ffi.so, which `boltffi pack android` writes.
+val ffiCrate = rootProject.file("../crates/nonogram-ffi")
+val ffiDist = ffiCrate.resolve("dist/android")
+
+val packNative by tasks.registering(Exec::class) {
+    description = "Builds libnonogram_ffi.so for arm64 and generates its Kotlin bindings."
+    workingDir = ffiCrate
+    commandLine("boltffi", "pack", "android", "--release", "--deny-skipped")
+}
+
+android {
+    namespace = "dev.nonogram"
+    compileSdk {
+        // Compose BOM 2026.12.00 needs API 37.1 or later.
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        applicationId = "dev.nonogram"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    buildFeatures { compose = true }
+    sourceSets {
+        getByName("main") {
+            kotlin.directories.add(ffiDist.resolve("kotlin/dev").path)
+            jniLibs.directories.add(ffiDist.resolve("jniLibs").path)
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(packNative) }
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.1")
+}

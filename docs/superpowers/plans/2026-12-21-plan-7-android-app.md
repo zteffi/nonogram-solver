@@ -37,9 +37,9 @@
 - [x] 5. Optional: build with `--release` and `strip`, and record the `.so` size.
 
 ## Task 4: the Gradle project in `android/`
-- [ ] 1. Kotlin, Jetpack Compose, one activity, `minSdk 29`, `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`, which Compose BOM 2026.12.00 needs), `targetSdk 37`, `arm64-v8a` only.
-- [ ] 2. A Gradle task runs `boltffi pack android` before `preBuild`, and copies the bindings and `libnonogram_ffi.so` in. Generated files stay out of git.
-- [ ] 3. Check: `./gradlew assembleDebug` builds from a clean checkout with one command.
+- [x] 1. Kotlin, Jetpack Compose, one activity, `minSdk 29`, `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`, which Compose BOM 2026.12.00 needs), `targetSdk 37`, `arm64-v8a` only.
+- [x] 2. A Gradle task runs `boltffi pack android` before `preBuild`, and the app's source sets read the bindings and `libnonogram_ffi.so` straight from `crates/nonogram-ffi/dist/android/`, with no copy. Generated files stay out of git.
+- [x] 3. Check: `./gradlew assembleDebug` builds from a clean checkout with one command.
 
 ## Task 5: the screens
 - [ ] 1. Start: **Take photo** (camera intent to a temporary `FileProvider` file) and **Pick from gallery** (system photo picker).
