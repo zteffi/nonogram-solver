@@ -86,6 +86,8 @@ columns
 | `crates/nonogram-reader` | The clue reader on `tract` |
 | `crates/nonogram` | The facade: `solve_photo`, `render_overlay` and `check_photo`, with FFI-friendly types |
 | `crates/nonogram-cli` | The `nonogram` command |
+| `crates/nonogram-ffi` | `check_photo` for Kotlin, through BoltFFI |
+| `android/` | The Android app, a Gradle project |
 | `training/` | The Python training pipeline for the clue reader |
 | `models/` | The trained clue reader, embedded in the binary at build time |
 | `fixtures/` | Test photos (GPS stripped), their clues and solutions, and partly solved pages with their marks |
@@ -98,6 +100,25 @@ cargo test --workspace --release
 ```
 
 Use `--release`: decoding a 12-megapixel photo unoptimized takes seconds, so the photo tests are slow in debug builds. A few tests are ignored on purpose, each with its reason, for photos detection or the reader can't handle yet.
+
+## The Android app
+
+The app in `android/` takes or picks a photo of a puzzle and shows a hint or a correction drawn on it. It runs `check_photo` on the phone; nothing leaves the device.
+
+You need:
+
+- Android Studio, or the Android SDK with platform `android-37.2`, and an NDK. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`.
+- A JDK with `javac`. The one bundled with Android Studio works: `export JAVA_HOME=~/.local/opt/android-studio/jbr`, if Android Studio is in `~/.local/opt/`.
+- The Rust target and tools: `rustup target add aarch64-linux-android`, `cargo install cargo-ndk`, and `cargo install boltffi_cli --version 0.32.1`. The `boltffi` version must match the `boltffi` crate in `Cargo.toml`.
+
+To build the app and install it on a phone connected with USB debugging:
+
+```bash
+cd android
+./gradlew installDebug
+```
+
+The build runs `boltffi pack android --release` in `crates/nonogram-ffi` first, which builds `libnonogram_ffi.so` for `arm64-v8a` and generates its Kotlin bindings into `crates/nonogram-ffi/dist/`. The app runs on arm64 phones only. To run the app's unit tests, run `./gradlew testDebugUnitTest`.
 
 ## Training the clue reader
 
@@ -125,7 +146,7 @@ Then draft its clues with `nonogram read-clues`, fix every `?`, and check the fi
 
 ## Roadmap
 
-Hints and corrections for partly solved pages are done (`nonogram hint`). Next is an Android app built on BoltFFI (Plan 7). See `docs/superpowers/specs/2026-12-15-hints-and-android-app-design.md`.
+Hints and corrections for partly solved pages are done (`nonogram hint`), and so is the Android app (Plan 7), apart from its check on a phone. See `docs/superpowers/specs/2026-12-15-hints-and-android-app-design.md`.
 
 ## License
 
