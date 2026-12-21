@@ -42,12 +42,12 @@
 - [x] 3. Check: `./gradlew assembleDebug` builds from a clean checkout with one command.
 
 ## Task 5: the screens
-- [ ] 1. Start: **Take photo** (camera intent to a temporary `FileProvider` file) and **Pick from gallery** (system photo picker).
-- [ ] 2. Working: a spinner while `check_photo` runs on `Dispatchers.Default`.
-- [ ] 3. Result: the overlay with pinch-to-zoom, the caption, and **Take another photo**.
-- [ ] 4. Error: the `PhotoError` message and **Take another photo**.
-- [ ] 5. Delete the temporary photo after each check; nothing is saved.
-- [ ] 6. A JVM unit test maps each verdict to what the result screen shows. No UI tests.
+- [x] 1. Start: **Take photo** (camera intent to a temporary `FileProvider` file) and **Pick from gallery** (system photo picker).
+- [x] 2. Working: a spinner while `check_photo` runs on `Dispatchers.Default`.
+- [x] 3. Result: the overlay with pinch-to-zoom, the caption, and **Take another photo**.
+- [x] 4. Error: the `PhotoError` message and **Take another photo**.
+- [x] 5. Delete the temporary photo after each check; nothing is saved.
+- [x] 6. A JVM unit test maps each verdict to what the result screen shows. No UI tests.
 
 ## Task 6: on the Pixel
 - [ ] 1. Install the debug build, and run every partly solved fixture photo, shown on a screen or printed.

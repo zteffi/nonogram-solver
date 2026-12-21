@@ -1,13 +1,173 @@
 package dev.nonogram
 
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("Nonogram") }
+        setContent { MaterialTheme { App() } }
     }
+
+    /** The temporary file the camera app writes to, and its content URI. */
+    fun capturePhoto(): Pair<File, Uri> {
+        val file = File(cacheDir, "photos/capture.jpg").apply { parentFile?.mkdirs() }
+        return file to FileProvider.getUriForFile(this, "$packageName.photos", file)
+    }
+
+    fun readPhoto(uri: Uri): ByteArray =
+        contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("couldn't open the photo")
+}
+
+@Composable
+private fun App(model: CheckViewModel = viewModel()) {
+    val activity = LocalActivity.current as MainActivity
+    var capture by remember { mutableStateOf<Pair<File, Uri>?>(null) }
+
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val (file, uri) = capture ?: return@rememberLauncherForActivityResult
+        capture = null
+        if (taken) {
+            model.check { activity.readPhoto(uri).also { file.delete() } }
+        } else {
+            file.delete()
+        }
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.check { activity.readPhoto(uri) }
+    }
+    val onTakePhoto = {
+        val next = activity.capturePhoto()
+        capture = next
+        takePhoto.launch(next.second)
+    }
+    val onPickPhoto = {
+        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    Scaffold { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            when (val screen = model.screen) {
+                Screen.Start -> StartScreen(onTakePhoto, onPickPhoto)
+                Screen.Working -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                is Screen.Result -> ResultScreen(screen, onTakePhoto = {
+                    model.startOver()
+                    onTakePhoto()
+                })
+                is Screen.Error -> ErrorScreen(screen, onTakePhoto = {
+                    model.startOver()
+                    onTakePhoto()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartScreen(onTakePhoto: () -> Unit, onPickPhoto: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Take a photo of a puzzle to get a hint.", style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = onTakePhoto) { Text("Take photo") }
+        OutlinedButton(onClick = onPickPhoto) { Text("Pick from gallery") }
+    }
+}
+
+@Composable
+private fun ResultScreen(result: Screen.Result, onTakePhoto: () -> Unit) {
+    val overlay by produceState<ImageBitmap?>(null, result) {
+        value = withContext(Dispatchers.Default) {
+            BitmapFactory.decodeByteArray(result.overlay, 0, result.overlay.size)?.asImageBitmap()
+        }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            overlay?.let { ZoomableImage(it) } ?: CircularProgressIndicator()
+        }
+        Text(result.caption, style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = onTakePhoto, Modifier.fillMaxWidth()) { Text("Take another photo") }
+    }
+}
+
+@Composable
+private fun ErrorScreen(error: Screen.Error, onTakePhoto: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(error.message, style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = onTakePhoto) { Text("Take another photo") }
+    }
+}
+
+/** Pinch to zoom up to 8×, and drag to pan while zoomed in. */
+@Composable
+private fun ZoomableImage(bitmap: ImageBitmap) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val state = rememberTransformableState { _, zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 8f)
+        offset = if (scale == 1f) Offset.Zero else offset + pan * scale
+    }
+    Image(
+        bitmap,
+        contentDescription = "The photo with the hint drawn on it",
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .transformable(state)
+            .graphicsLayer(
+                scaleX = scale,
+                scaleY = scale,
+                translationX = offset.x,
+                translationY = offset.y,
+            ),
+    )
 }
