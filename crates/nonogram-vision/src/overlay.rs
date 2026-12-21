@@ -4,6 +4,7 @@ use nonogram_core::Axis;
 use crate::lattice::{Lattice, Point};
 
 const SOLVED_FILL: Rgb<u8> = Rgb([0, 80, 240]);
+const FAINT_DOT: Rgb<u8> = Rgb([140, 175, 250]);
 const DOUBT_OUTLINE: Rgb<u8> = Rgb([255, 0, 0]);
 /// Stroke width as a share of the cell's shorter side.
 const OUTLINE_SHARE: f64 = 0.08;
@@ -17,6 +18,16 @@ const MIN_DOT_RADIUS: f64 = 2.0;
 /// Blends the solved-cell color at 50% over every grid cell whose flag is set.
 /// `filled` holds one flag per grid cell, row by row.
 pub fn fill_cells(photo: &mut RgbImage, lattice: &Lattice, filled: &[bool]) {
+    blend_cells(photo, lattice, filled, 0.5);
+}
+
+/// Blends the solved-cell color at 25% over every grid cell whose flag is set,
+/// for hints already given.
+pub fn fill_cells_faint(photo: &mut RgbImage, lattice: &Lattice, filled: &[bool]) {
+    blend_cells(photo, lattice, filled, 0.25);
+}
+
+fn blend_cells(photo: &mut RgbImage, lattice: &Lattice, filled: &[bool], share: f64) {
     assert_eq!(
         filled.len(),
         lattice.grid_width * lattice.grid_height,
@@ -26,7 +37,8 @@ pub fn fill_cells(photo: &mut RgbImage, lattice: &Lattice, filled: &[bool]) {
         let corners = lattice.grid_cell(i / lattice.grid_width, i % lattice.grid_width);
         paint(photo, corners, |pixel| {
             for (channel, fill) in pixel.0.iter_mut().zip(SOLVED_FILL.0) {
-                *channel = ((f64::from(*channel) + f64::from(fill)) / 2.0).round() as u8;
+                let (old, fill) = (f64::from(*channel), f64::from(fill));
+                *channel = (old + (fill - old) * share).round() as u8;
             }
         });
     }
@@ -82,13 +94,22 @@ pub fn tint_line(photo: &mut RgbImage, lattice: &Lattice, axis: Axis, line: usiz
 
 /// An opaque blue disc at the center of grid cell (row, column).
 pub fn dot_cell(photo: &mut RgbImage, lattice: &Lattice, row: usize, column: usize) {
+    dot(photo, lattice, row, column, SOLVED_FILL);
+}
+
+/// Draws the dot of a hint already given, in light blue.
+pub fn faint_dot_cell(photo: &mut RgbImage, lattice: &Lattice, row: usize, column: usize) {
+    dot(photo, lattice, row, column, FAINT_DOT);
+}
+
+fn dot(photo: &mut RgbImage, lattice: &Lattice, row: usize, column: usize, color: Rgb<u8>) {
     let corners = lattice.grid_cell(row, column);
     let center = Point {
         x: corners.iter().map(|p| p.x).sum::<f64>() / 4.0,
         y: corners.iter().map(|p| p.y).sum::<f64>() / 4.0,
     };
     let radius = (DOT_SHARE * shorter_side(corners)).max(MIN_DOT_RADIUS);
-    stroke(photo, center, center, radius, SOLVED_FILL);
+    stroke(photo, center, center, radius, color);
 }
 
 /// Half the width of a stroke on a cell with the given shorter side.
@@ -211,6 +232,22 @@ mod tests {
         fill_cells(&mut photo, &lattice(50.0), &[true, false, false, false]);
         assert_eq!(photo[(85, 85)], Rgb([100, 140, 220]));
         assert_eq!(photo[(135, 85)], Rgb([200, 200, 200]));
+    }
+
+    #[test]
+    fn fills_earlier_hints_with_faint_blue() {
+        let mut photo = canvas();
+        fill_cells_faint(&mut photo, &lattice(50.0), &[true, false, false, false]);
+        assert_eq!(photo[(85, 85)], Rgb([150, 170, 210]));
+        assert_eq!(photo[(135, 85)], Rgb([200, 200, 200]));
+    }
+
+    #[test]
+    fn dots_an_earlier_hint_in_light_blue() {
+        let mut photo = canvas();
+        faint_dot_cell(&mut photo, &lattice(50.0), 0, 0);
+        assert_eq!(photo[(85, 85)], Rgb([140, 175, 250]));
+        assert_eq!(photo[(85, 100)], Rgb([200, 200, 200]));
     }
 
     #[test]
