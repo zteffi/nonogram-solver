@@ -13,20 +13,21 @@
 - Commit straight to `main`. End every commit message with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Only `check_photo` crosses the FFI boundary.
 - Generated bindings and `.so` files stay out of git.
-- The tools installed on this machine: Android Studio in `~/.local/opt/android-studio`, the SDK in `~/Android/Sdk` (platform `android-37.0`, build-tools `36.0.0`, NDK `30.0.16248370`), `cargo-ndk` 4.1.2, `boltffi` 0.32.1.
+- Gradle runs with `JAVA_HOME=~/.local/opt/android-studio/jbr`: the system OpenJDK 25 has no `javac`.
+- The tools installed on this machine: Android Studio in `~/.local/opt/android-studio`, the SDK in `~/Android/Sdk` (platforms `android-37.0` and `android-37.2`, build-tools `36.0.0`, NDK `30.0.16248370`), `cargo-ndk` 4.1.2, `boltffi` 0.32.1.
 
 ## Task 1: tooling on this machine (human-assisted)
-- [ ] 1. Owner installs Android Studio and the SDK packages, following the instructions in the conversation. The 32-bit libraries (`zlib.i686 ncurses-libs.i686 bzip2-libs.i686`) are skipped for now; if a build tool fails to start with a missing `.so`, install them then.
-- [ ] 2. Check: `adb --version`, `sdkmanager --list_installed` shows API 37, build-tools 36 (what the Standard wizard installed), an NDK, and `ANDROID_HOME`/`ANDROID_NDK_HOME` are set in a new shell.
-- [ ] 3. Install `cargo-ndk`, and check `rustup target list --installed` shows `aarch64-linux-android`.
-- [ ] 4. Generate the Gradle wrapper (pinned version), so no system Gradle is needed afterward.
-- [ ] 5. Owner enables USB debugging on the Pixel; `adb devices` lists it.
-- [ ] 6. Check: a throwaway "hello" Compose app builds and installs with `adb install`. It isn't committed.
+- [x] 1. Owner installs Android Studio and the SDK packages, following the instructions in the conversation. The 32-bit libraries (`zlib.i686 ncurses-libs.i686 bzip2-libs.i686`) are skipped for now; if a build tool fails to start with a missing `.so`, install them then.
+- [x] 2. Check: `adb --version`, `sdkmanager --list_installed` shows API 37, build-tools 36 (what the Standard wizard installed), an NDK, and `ANDROID_HOME`/`ANDROID_NDK_HOME` are set in a new shell.
+- [x] 3. Install `cargo-ndk`, and check `rustup target list --installed` shows `aarch64-linux-android`.
+- [x] 4. Generate the Gradle wrapper (pinned version), so no system Gradle is needed afterward.
+- [x] 5. Owner enables USB debugging on the Pixel; `adb devices` lists it.
+- [ ] 6. Check: a throwaway "hello" Compose app builds and installs with `adb install`. It isn't committed. Built with Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0 and Compose BOM 2026.12.00; the install waits for the Pixel to reconnect.
 
 ## Task 2: BoltFFI spike
-- [ ] 1. In a scratch crate, export an enum with data, an `Option` of a struct, a `Vec<u8>`, a `Vec` of structs, a `u32`, and a `Result` with an error enum.
-- [ ] 2. Run `boltffi pack android`, and read the generated Kotlin to see what it carries.
-- [ ] 3. Record the findings in the spec's Android section, then delete the scratch crate.
+- [x] 1. In a scratch crate, export an enum with data, an `Option` of a struct, a `Vec<u8>`, a `Vec` of structs, a `u32`, and a `Result` with an error enum.
+- [x] 2. Run `boltffi pack android`, and read the generated Kotlin to see what it carries.
+- [x] 3. Record the findings in the spec's Android section, then delete the scratch crate.
 
 ## Task 3: `crates/nonogram-ffi`
 - [ ] 1. Define its own FFI types (`FfiPageCheck`, `FfiVerdict`, `FfiCell`, `FfiLine`, `FfiClue`, `FfiPhotoError`), flattened to whatever the spike showed BoltFFI carries, and `From` conversions from the `nonogram` types.
@@ -36,7 +37,7 @@
 - [ ] 5. Optional: build with `--release` and `strip`, and record the `.so` size.
 
 ## Task 4: the Gradle project in `android/`
-- [ ] 1. Kotlin, Jetpack Compose, one activity, `minSdk 29`, `compileSdk 37`, `targetSdk 37`, `arm64-v8a` only.
+- [ ] 1. Kotlin, Jetpack Compose, one activity, `minSdk 29`, `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`, which Compose BOM 2026.12.00 needs), `targetSdk 37`, `arm64-v8a` only.
 - [ ] 2. A Gradle task runs `boltffi pack android` before `preBuild`, and copies the bindings and `libnonogram_ffi.so` in. Generated files stay out of git.
 - [ ] 3. Check: `./gradlew assembleDebug` builds from a clean checkout with one command.
 

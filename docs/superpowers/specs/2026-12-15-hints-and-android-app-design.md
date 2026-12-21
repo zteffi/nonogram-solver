@@ -154,6 +154,16 @@ A new crate, `crates/nonogram-ffi`, exports `check_photo` and the types it retur
 
 Only `check_photo` crosses the boundary. `solve_photo`, `render_overlay` and `clue_file_text` stay Rust-only, so a hand-edited `Report` can't reach them from Kotlin. Before the bindings, make `Puzzle::lattice()` crate-private, since `Lattice` has `usize` fields BoltFFI can't carry. The original spec asks to check that BoltFFI supports every exported type. Do that first, with a spike if needed, and flatten whatever it can't carry.
 
+**What the spike found (BoltFFI 0.32.1, 2026-12-21).** A scratch crate with the shapes `check_photo` returns went through `boltffi pack android --release --deny-skipped` with nothing skipped:
+
+- `#[data]` enums with struct-like variants become Kotlin sealed classes, and unit variants become `object`s. Fieldless enums such as `Axis` and `HintKind` become `enum class`es.
+- `Option<struct>` becomes a nullable type, `Vec<struct>` a `List`, `Vec<u8>` a `ByteArray`, `u32` a `UInt`, `Option<u32>` a `UInt?`, and `String` a `String`.
+- `Result<T, E>` with a `#[data]` error enum becomes a function that returns `T` and throws `E`, a sealed class extending `Exception`. Kotlin's `Exception.message` is filled only by a variant field named `message`, so every error variant should carry one.
+- The JNI glue is compiled into `lib<crate>.so`, so the app needs only `jniLibs/arm64-v8a/` and the one generated `.kt` file, no CMake. Set `architectures = ["arm64"]` under `[targets.android]` in `boltffi.toml`; by default BoltFFI also builds for `x86_64` and `x86`, and those builds fail here.
+- The spike's release library was 5.7 MB, unstripped.
+
+So `crates/nonogram-ffi` can mirror the facade's types closely. It still defines its own, so `nonogram` needs no BoltFFI attributes, and it uses named fields everywhere.
+
 ### App
 
 - **Stack:** Kotlin, Jetpack Compose, one activity. `minSdk` and `targetSdk` are the builder's choice, as long as the owner's Pixel runs it.
