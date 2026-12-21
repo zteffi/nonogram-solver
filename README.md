@@ -30,7 +30,7 @@ To check a page you've partly filled in:
 ./target/release/nonogram hint photo.jpg --out out/
 ```
 
-It prints one sentence and writes `photo.hint.jpg`. If a mark is wrong, each wrong cell gets a red cross. Otherwise the row or column that proves the next cell is tinted blue and the cell is filled in (or dotted, when it must stay empty).
+It prints one sentence and writes `photo.hint.jpg`. If a mark is wrong, each wrong cell gets a red cross. Otherwise the next cell is filled in blue (or dotted, when it must stay empty); the sentence names the row or column that proves it.
 
 ## Commands
 

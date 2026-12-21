@@ -135,7 +135,7 @@ The hint uses one pass of single-line logic only, so each hint is something the 
 `check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds a `PageVerdict`, a caption, and the overlay as JPEG bytes. As built, `PageVerdict` has these variants, with cells as `GridCell { row, column }` and lines as `GridLine { axis, index }`, both 0-based `u32`s (the caption counts from 1). A hint carries `cell`, `kind` and `line`, with no separate `logical` flag: `line` is `None` for a hint that isn't a logical step. `Axis` and `HintKind` come from `nonogram-core`. Plan 7 flattens whatever BoltFFI can't carry.
 
 - `Correction { cells }`: a red ✕ on each wrong cell. The caption reads "Erase the marked cells."
-- `Hint { cell, kind, line }`: the hint's row or column tinted with translucent blue, and the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." A dot hint ends "leaves this cell empty." instead. When `line` is `None`, no line is tinted and the caption reads "No single row or column gives the next step. This cell is filled in the solution."
+- `Hint { cell, kind, line }`: the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." A dot hint ends "leaves this cell empty." instead. As built after Plan 8, the hint's row or column isn't tinted: the owner found it confusing, and the caption names it. When `line` is `None`, the caption reads "No single row or column gives the next step. This cell is filled in the solution."
 - `Solved`: no marks. The caption reads "Solved."
 - `Unreadable { clues }`: when any clue is doubtful. The doubtful clue cells are outlined in red, as `render_overlay` does today. The caption reads "Couldn't read the outlined clues. Retake the photo."
 - `NoSingleSolution`: when the reader is sure of every clue but the clues have no solution or more than one. No marks. The caption reads "These clues don't have a single solution. Retake the photo."
@@ -195,7 +195,7 @@ None of the Android tools are installed yet: no Android SDK, NDK, `cargo-ndk`, G
   Strip GPS from each photo as the original spec's Privacy section describes. This is a human task, and it comes first in the detection plan.
 - **Line solver:** unit tests on hand-made lines, including contradictions, plus a property test against brute-force enumeration on short lines, like the existing `solve_matches_brute_force`.
 - **`check_page`:** unit tests for each verdict, the hint tie-breaks, and both fallbacks, on small hand-made puzzles.
-- **Overlay:** pixel checks for the ✕, the tinted line, the hint cell and the dot.
+- **Overlay:** pixel checks for the ✕, the hint cell and the dot, and that the hint's line isn't tinted.
 - **App:** a manual check on the Pixel with each partly solved fixture photo shown on a screen or printed. No automated UI tests.
 
 ## Plans

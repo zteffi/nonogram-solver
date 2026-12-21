@@ -1,5 +1,5 @@
 use image::RgbImage;
-use nonogram::{Axis, GridCell, GridLine, HintKind, Page, PageVerdict, check_photo, solve_photo};
+use nonogram::{Axis, GridCell, HintKind, Page, PageVerdict, check_photo, solve_photo};
 use nonogram_vision::{Lattice, Point, load_photo};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
@@ -41,13 +41,6 @@ fn center(lattice: &Lattice, cell: GridCell) -> (u32, u32) {
     pixel_at(&lattice.grid_cell(cell.row as usize, cell.column as usize))
 }
 
-fn on_line(cell: GridCell, line: GridLine) -> bool {
-    match line.axis {
-        Axis::Row => cell.row == line.index,
-        Axis::Column => cell.column == line.index,
-    }
-}
-
 #[test]
 fn next_hint_follows_the_previous_hint() {
     let name = "booklet-puzzle-03";
@@ -83,10 +76,9 @@ fn next_hint_on_a_correction_changes_nothing() {
     assert_eq!(page.next_hint().unwrap(), &before);
 }
 
-/// At every step, each earlier hint is drawn faintly; when the line changes,
-/// the previous line is no longer tinted.
+/// At every step, each earlier hint is drawn faintly.
 #[test]
-fn earlier_hints_are_faint_and_only_the_newest_line_is_tinted() {
+fn earlier_hints_are_faint() {
     let name = "booklet-puzzle-03";
     let bytes = partly_solved(name);
     let (lattice, photo) = (lattice(&bytes), upright(&bytes));
@@ -94,9 +86,8 @@ fn earlier_hints_are_faint_and_only_the_newest_line_is_tinted() {
     // Each earlier hint, with the red drop at its cell when it was the newest.
     let mut earlier: Vec<(GridCell, HintKind, i32)> = Vec::new();
     let mut previous = page.current().clone();
-    let mut line_changes = 0;
     for _ in 0..8 {
-        let PageVerdict::Hint { cell, kind, line } = previous.verdict else {
+        let PageVerdict::Hint { cell, kind, .. } = previous.verdict else {
             break;
         };
         let at = center(&lattice, cell);
@@ -126,41 +117,50 @@ fn earlier_hints_are_faint_and_only_the_newest_line_is_tinted() {
             }
         }
 
-        let newest = match next.verdict {
-            PageVerdict::Hint { line, .. } => line,
-            _ => None,
-        };
-        if let (Some(old), Some(new)) = (line, newest)
-            && old != new
-        {
-            line_changes += 1;
-            let size = match old.axis {
-                Axis::Row => lattice.grid_width,
-                Axis::Column => lattice.grid_height,
-            } as u32;
-            let untouched = (0..size)
-                .map(|i| match old.axis {
-                    Axis::Row => GridCell {
-                        row: old.index,
-                        column: i,
-                    },
-                    Axis::Column => GridCell {
-                        row: i,
-                        column: old.index,
-                    },
-                })
-                .find(|&c| !on_line(c, new) && earlier.iter().all(|&(e, _, _)| e != c))
-                .expect("a cell on the old line only");
-            let at = center(&lattice, untouched);
-            let near = overlay[at]
-                .0
-                .iter()
-                .zip(photo[at].0)
-                .all(|(&got, want)| (i32::from(got) - i32::from(want)).abs() <= 12);
-            assert!(near, "{untouched:?}: {:?} vs {:?}", overlay[at], photo[at]);
-        }
         previous = next;
     }
     assert!(earlier.len() >= 2, "too few steps: {}", earlier.len());
-    assert!(line_changes > 0, "the line never changed");
+}
+
+/// The row or column that proves a hint isn't tinted: away from the hint's cell, its pixels match the photo.
+#[test]
+fn the_hints_line_isnt_tinted() {
+    let bytes = partly_solved("booklet-puzzle-03");
+    let (lattice, photo) = (lattice(&bytes), upright(&bytes));
+    let check = Page::check(&bytes).unwrap().into_current();
+    let PageVerdict::Hint {
+        cell,
+        line: Some(line),
+        ..
+    } = check.verdict
+    else {
+        panic!("{:?}", check.verdict)
+    };
+    let overlay = upright(&check.overlay);
+    let size = match line.axis {
+        Axis::Row => lattice.grid_width,
+        Axis::Column => lattice.grid_height,
+    } as u32;
+    for i in (0..size).filter(|&i| i % 3 == 0) {
+        let other = match line.axis {
+            Axis::Row => GridCell {
+                row: line.index,
+                column: i,
+            },
+            Axis::Column => GridCell {
+                row: i,
+                column: line.index,
+            },
+        };
+        if other == cell {
+            continue;
+        }
+        let at = center(&lattice, other);
+        let near = overlay[at]
+            .0
+            .iter()
+            .zip(photo[at].0)
+            .all(|(&got, want)| (i32::from(got) - i32::from(want)).abs() <= 12);
+        assert!(near, "{other:?}: {:?} vs {:?}", overlay[at], photo[at]);
+    }
 }

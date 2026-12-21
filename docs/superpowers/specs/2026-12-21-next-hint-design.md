@@ -12,7 +12,7 @@ When the result is a hint, the result screen gets a **Next hint** button above *
 
 - Treats every hint so far as done: a fill hint as a filled cell, a dot hint as a dotted cell.
 - Picks the next step from the page in the photo plus those cells, with the same rules as the first hint.
-- Redraws the overlay. The earlier hints are drawn in a fainter blue, and the new hint is drawn as a first hint is today, with its line tinted. The caption is the new hint's caption.
+- Redraws the overlay. The earlier hints are drawn in a fainter blue, and the new hint is drawn as a first hint is. The caption is the new hint's caption. As built, no line is tinted: the owner found the tinted row or column confusing, and the caption already names it.
 
 When the steps reach a solved puzzle, the verdict is `Solved`, the caption reads "Solved." and the button disappears. Only hints get the button: corrections, unreadable clues and puzzles without a single solution don't.
 
@@ -20,7 +20,7 @@ When the steps reach a solved puzzle, the verdict is `Solved`, the caption reads
 ┌──────────────────────────┐
 │  [photo with hints]      │
 │   earlier: faint blue    │
-│   newest: blue + tinted  │
+│   newest: blue           │
 │                          │
 │ Row 4 · 8: every way to  │
 │ place these numbers ...  │
@@ -54,4 +54,4 @@ The owner picked A, because instant taps make walking through several steps plea
 
 - Type and method names.
 - The fainter blue: its opacity, and whether earlier dots get it too.
-- Whether the overlay is redrawn from a clean copy of the upright photo or drawn on top of the previous overlay. The new hint's tinted line must not stay tinted on the next step.
+- Whether the overlay is redrawn from a clean copy of the upright photo or drawn on top of the previous overlay.

@@ -4,7 +4,6 @@ use image::RgbImage;
 use nonogram_core::{Axis, Clues, Hint, HintKind, Mark, Marks, Solution, Verdict, check_page};
 use nonogram_vision::{
     Lattice, cross_cell, dot_cell, faint_dot_cell, fill_cells, fill_cells_faint, read_marks,
-    tint_line,
 };
 
 use crate::overlay::{encode, outline_doubtful};
@@ -181,25 +180,14 @@ impl Page {
                     cross_cell(&mut image, lattice, c.row as usize, c.column as usize);
                 }
             }
-            PageVerdict::Hint {
-                cell: c,
-                kind,
-                line,
-            } => {
-                if let Some(line) = line {
-                    tint_line(&mut image, lattice, line.axis, line.index as usize);
+            PageVerdict::Hint { cell: c, kind, .. } => match kind {
+                HintKind::Fill => {
+                    let mut filled = vec![false; lattice.grid_width * lattice.grid_height];
+                    filled[cell(c.row, c.column)] = true;
+                    fill_cells(&mut image, lattice, &filled);
                 }
-                match kind {
-                    HintKind::Fill => {
-                        let mut filled = vec![false; lattice.grid_width * lattice.grid_height];
-                        filled[cell(c.row, c.column)] = true;
-                        fill_cells(&mut image, lattice, &filled);
-                    }
-                    HintKind::Dot => {
-                        dot_cell(&mut image, lattice, c.row as usize, c.column as usize)
-                    }
-                }
-            }
+                HintKind::Dot => dot_cell(&mut image, lattice, c.row as usize, c.column as usize),
+            },
             PageVerdict::Unreadable { clues } => outline_doubtful(&mut image, lattice, clues),
             PageVerdict::Solved | PageVerdict::NoSingleSolution => {}
         }
