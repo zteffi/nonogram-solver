@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import onnx
 import torch
@@ -22,6 +24,13 @@ def test_export_follows_the_model_file_contract(tmp_path):
     dims = [d.dim_value for d in model.graph.input[0].type.tensor_type.shape.dim]
     assert dims == [1, 1, 32, 32]
     assert [o.name for o in model.graph.output] == ["tens", "units"]
+
+def test_export_leaves_out_the_paths_of_this_computer(tmp_path):
+    path = tmp_path / "model.onnx"
+    export_onnx(ClueNet(), path)
+
+    assert str(Path(__file__).parents[1]).encode() not in path.read_bytes()
+
 
 def test_learns_to_tell_a_digit_from_an_empty_cell():
     blank = np.full((32, 32), 220, np.uint8)

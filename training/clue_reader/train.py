@@ -5,6 +5,7 @@ import random
 from pathlib import Path
 
 import numpy as np
+import onnx
 import torch
 from torch import nn
 from torchvision.transforms import v2
@@ -98,6 +99,17 @@ def export_onnx(model: ClueNet, path: Path) -> None:
         dynamo=True,
         external_data=False,
     )
+    exported = onnx.load(path)
+    _drop_notes(exported)
+    onnx.save(exported, path)
+
+
+def _drop_notes(model: onnx.ModelProto) -> None:
+    """Drops the exporter's notes, whose stack traces hold paths of this computer."""
+    graph = model.graph
+    for part in [model, graph, *graph.node, *graph.input, *graph.output, *graph.value_info, *graph.initializer]:
+        part.ClearField("metadata_props")
+        part.ClearField("doc_string")
 
 
 def main() -> None:
