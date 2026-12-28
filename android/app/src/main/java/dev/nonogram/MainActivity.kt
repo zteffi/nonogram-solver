@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where problem photos go. */
-private const val DEVELOPER_EMAIL = "martin.stefanak@innovatrics.com"
+private const val DEVELOPER_EMAIL = "zteffi@gmail.com"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
