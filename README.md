@@ -86,7 +86,7 @@ columns
 | `crates/nonogram-reader` | The clue reader on `tract` |
 | `crates/nonogram` | The facade: `solve_photo`, `render_overlay` and `check_photo`, with FFI-friendly types |
 | `crates/nonogram-cli` | The `nonogram` command |
-| `crates/nonogram-ffi` | `check_photo` for Kotlin, through BoltFFI |
+| `crates/nonogram-ffi` | The facade for Kotlin, through BoltFFI |
 | `android/` | The Android app, a Gradle project |
 | `training/` | The Python training pipeline for the clue reader |
 | `models/` | The trained clue reader, embedded in the binary at build time |
@@ -103,7 +103,7 @@ Use `--release`: decoding a 12-megapixel photo unoptimized takes seconds, so the
 
 ## The Android app
 
-The app in `android/` takes or picks a photo of a puzzle and shows a hint or a correction drawn on it. It runs `check_photo` on the phone; nothing leaves the device.
+The app in `android/` takes or picks a photo of a puzzle and shows a hint, a correction or the whole solution drawn on it. Everything runs on the phone. A photo leaves it only when you tap **Send photo** and send the email that opens; its location and other metadata are removed first.
 
 You need:
 

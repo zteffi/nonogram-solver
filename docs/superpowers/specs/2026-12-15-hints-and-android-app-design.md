@@ -21,7 +21,7 @@ Today the tool only works on blank puzzles. A pen-filled cell breaks detection, 
 
 ## Non-goals
 
-- Showing the full solution in the app. The owner asked for one step at a time.
+- Showing the full solution in the app. The owner asked for one step at a time. (Reversed on 2026-12-28: see `2026-12-28-solve-and-send-photo-design.md`.)
 - Fixing misread clues in the app. There's no tap-to-fix screen: this replaces the original spec's "Misread clues" decision for the app. The CLI keeps its draft clues file and `--clues`.
 - Typing in clues by hand, saving puzzles, history, or progress between photos.
 - Any phone other than the owner's Pixel, any ABI other than `arm64-v8a`, any store release.
