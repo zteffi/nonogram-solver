@@ -20,7 +20,7 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        applicationId = "dev.nonogram"
+        applicationId = "zteffi.nonogram"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
