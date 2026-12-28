@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon in dark mode: paper and ink swapped, and a lighter blue so the small dots show. -->
+<resources>
+    <color name="ic_launcher_background">#1c1c1c</color>
+    <color name="ic_launcher_ink">#ede8c9</color>
+    <color name="ic_launcher_dot">#3f78ff</color>
+</resources>
