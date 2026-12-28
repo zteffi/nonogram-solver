@@ -1,0 +1,40 @@
+<resources>
+    <!-- Buttons and the start screen -->
+    <string name="start_prompt">Odfoťte krížovku a dostanete nápovedu.</string>
+    <string name="take_photo">Odfotiť</string>
+    <string name="pick_photo">Vybrať z galérie</string>
+    <string name="next_hint">Ďalšia nápoveda</string>
+    <string name="solve_puzzle">Vyriešiť krížovku</string>
+    <string name="send_photo">Poslať fotku</string>
+    <string name="take_another_photo">Nová fotka</string>
+    <string name="result_image">Fotka s nakresleným výsledkom</string>
+
+    <!-- What the app says about a page -->
+    <string name="correction">Vymažte označené políčka.</string>
+    <string name="hint_row_fill">Riadok %1$d · %2$s: pri každom možnom umiestnení týchto čísel je toto políčko vyplnené.</string>
+    <string name="hint_column_fill">Stĺpec %1$d · %2$s: pri každom možnom umiestnení týchto čísel je toto políčko vyplnené.</string>
+    <string name="hint_row_dot">Riadok %1$d · %2$s: pri každom možnom umiestnení týchto čísel je toto políčko prázdne.</string>
+    <string name="hint_column_dot">Stĺpec %1$d · %2$s: pri každom možnom umiestnení týchto čísel je toto políčko prázdne.</string>
+    <string name="hint_from_solution">Ďalší krok nevyplýva zo žiadneho riadka ani stĺpca samostatne. Toto políčko je v riešení vyplnené.</string>
+    <string name="solved">Vyriešené.</string>
+    <string name="solution">Celé riešenie.</string>
+    <string name="solution_with_mistakes">Celé riešenie. Vymažte prečiarknuté políčka.</string>
+    <string name="unreadable">Orámované čísla sa nepodarilo prečítať. Odfoťte krížovku znova.</string>
+    <string name="no_single_solution">Prečítané čísla nemajú práve jedno riešenie. Odfoťte krížovku znova.</string>
+
+    <!-- Why no puzzle was found -->
+    <string name="no_grid">Krížovka sa nenašla: nič na fotke nevyzerá ako mriežka.</string>
+    <string name="cut_off_at_edge">Krížovka sa nenašla: okraj fotky ju odrezáva.</string>
+    <string name="no_five_cell_rhythm">Krížovka sa nenašla: mriežka nemá každých 5 políčok hrubú čiaru.</string>
+    <string name="no_clue_strips">Krížovka sa nenašla: na dvoch susedných stranách mriežky nie sú čísla.</string>
+    <string name="corner_not_empty">Krížovka sa nenašla: cez roh medzi číslami prechádzajú čiary.</string>
+
+    <!-- Other failures -->
+    <string name="photo_not_opened">Fotku sa nepodarilo otvoriť.</string>
+    <string name="something_went_wrong">Niečo sa pokazilo: %1$s</string>
+    <string name="no_email_app">Nenašla sa žiadna e-mailová aplikácia.</string>
+
+    <!-- The email with a problem photo -->
+    <string name="email_subject">%1$s: problém s fotkou</string>
+    <string name="email_body">Čo sa pokazilo?\n\n\n---\nAplikácia napísala: %1$s\nVerzia %2$s, %3$s, Android %4$s\nPoloha a ďalšie metadáta boli z fotky odstránené. Vývojári použijú fotku na opravu chýb a na zlepšovanie a testovanie toho, ako aplikácia číta krížovky.</string>
+</resources>

@@ -45,10 +45,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
 
     fun readPhoto(uri: Uri): ByteArray =
         contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("couldn't open the photo")
+            ?: throw IOException("the photo's provider returned nothing")
 
     /** Opens the email app with the photo attached. Nothing is sent until the user sends the email. */
     fun emailPhoto(problem: ProblemPhoto) {
@@ -80,24 +82,16 @@ class MainActivity : ComponentActivity() {
         file.writeBytes(problem.photo)
         val uri = FileProvider.getUriForFile(this, "$packageName.photos", file)
 
-        val app = packageManager.getApplicationLabel(applicationInfo)
         val version = packageManager.getPackageInfo(packageName, 0).versionName
+        val appSaid = problem.appSaid.text(resources)
         val email = Intent(Intent.ACTION_SEND).apply {
             // Only email apps handle mailto links.
             selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
             putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "$app: problem with a photo")
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.email_subject, getString(R.string.app_name)))
             putExtra(
                 Intent.EXTRA_TEXT,
-                """
-                What went wrong?
-
-
-                ---
-                The app said: ${problem.appSaid}
-                Version $version, ${Build.MODEL}, Android ${Build.VERSION.RELEASE}
-                The photo's location and other metadata were removed. The developers use the photo to fix problems and to improve and test how the app reads puzzles.
-                """.trimIndent(),
+                getString(R.string.email_body, appSaid, version, Build.MODEL, Build.VERSION.RELEASE),
             )
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newRawUri(null, uri)
@@ -106,7 +100,7 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(email)
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "No email app found.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.no_email_app, Toast.LENGTH_LONG).show()
         }
     }
 }
@@ -171,15 +165,18 @@ private fun App(model: CheckViewModel = viewModel()) {
 }
 
 @Composable
+private fun text(sentence: Sentence) = stringResource(sentence.id, *sentence.args.toTypedArray())
+
+@Composable
 private fun StartScreen(onTakePhoto: () -> Unit, onPickPhoto: () -> Unit) {
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Take a photo of a puzzle to get a hint.", style = MaterialTheme.typography.bodyLarge)
-        Button(onClick = onTakePhoto) { Text("Take photo") }
-        OutlinedButton(onClick = onPickPhoto) { Text("Pick from gallery") }
+        Text(stringResource(R.string.start_prompt), style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = onTakePhoto) { Text(stringResource(R.string.take_photo)) }
+        OutlinedButton(onClick = onPickPhoto) { Text(stringResource(R.string.pick_photo)) }
     }
 }
 
@@ -207,19 +204,27 @@ private fun ResultScreen(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             overlay?.let { ZoomableImage(it) } ?: CircularProgressIndicator()
         }
-        Text(result.caption, style = MaterialTheme.typography.bodyLarge)
+        Text(text(result.caption), style = MaterialTheme.typography.bodyLarge)
         if (result.canGoOn) {
-            Button(onClick = onNextHint, Modifier.fillMaxWidth(), enabled = !busy) { Text("Next hint") }
+            Button(onClick = onNextHint, Modifier.fillMaxWidth(), enabled = !busy) {
+                Text(stringResource(R.string.next_hint))
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (result.canSolve) {
-                OutlinedButton(onClick = onSolve, Modifier.weight(1f), enabled = !busy) { Text("Solve puzzle") }
+                OutlinedButton(onClick = onSolve, Modifier.weight(1f), enabled = !busy) {
+                    Text(stringResource(R.string.solve_puzzle))
+                }
             }
             if (onSendPhoto != null) {
-                OutlinedButton(onClick = onSendPhoto, Modifier.weight(1f)) { Text("Send photo") }
+                OutlinedButton(onClick = onSendPhoto, Modifier.weight(1f)) {
+                    Text(stringResource(R.string.send_photo))
+                }
             }
         }
-        Button(onClick = onTakePhoto, Modifier.fillMaxWidth()) { Text("Take another photo") }
+        Button(onClick = onTakePhoto, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.take_another_photo))
+        }
     }
 }
 
@@ -230,10 +235,10 @@ private fun ErrorScreen(error: Screen.Error, onSendPhoto: (() -> Unit)?, onTakeP
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(error.message, style = MaterialTheme.typography.bodyLarge)
-        Button(onClick = onTakePhoto) { Text("Take another photo") }
+        Text(text(error.message), style = MaterialTheme.typography.bodyLarge)
+        Button(onClick = onTakePhoto) { Text(stringResource(R.string.take_another_photo)) }
         if (onSendPhoto != null) {
-            OutlinedButton(onClick = onSendPhoto) { Text("Send photo") }
+            OutlinedButton(onClick = onSendPhoto) { Text(stringResource(R.string.send_photo)) }
         }
     }
 }
@@ -249,7 +254,7 @@ private fun ZoomableImage(bitmap: ImageBitmap) {
     }
     Image(
         bitmap,
-        contentDescription = "The photo with the result drawn on it",
+        contentDescription = stringResource(R.string.result_image),
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()

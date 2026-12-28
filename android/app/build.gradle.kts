@@ -28,6 +28,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
+    // Lists the languages in the phone's settings, where Android 13 and later can set this app's own.
+    androidResources { generateLocaleConfig = true }
     // CheckViewModel logs timings; android.util.Log returns defaults in JVM tests.
     testOptions { unitTests.isReturnDefaultValues = true }
     sourceSets {

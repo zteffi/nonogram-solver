@@ -1,0 +1,43 @@
+<resources>
+    <string name="app_name" translatable="false">Maľované krížovky</string>
+
+    <!-- Buttons and the start screen -->
+    <string name="start_prompt">Take a photo of a puzzle to get a hint.</string>
+    <string name="take_photo">Take photo</string>
+    <string name="pick_photo">Pick from gallery</string>
+    <string name="next_hint">Next hint</string>
+    <string name="solve_puzzle">Solve puzzle</string>
+    <string name="send_photo">Send photo</string>
+    <string name="take_another_photo">Take another photo</string>
+    <string name="result_image">The photo with the result drawn on it</string>
+
+    <!-- What the app says about a page. In the hints, %1$d is the row's or column's number and %2$s its clues. -->
+    <string name="correction">Erase the marked cells.</string>
+    <string name="hint_row_fill">Row %1$d · %2$s: every way to place these numbers fills this cell.</string>
+    <string name="hint_column_fill">Column %1$d · %2$s: every way to place these numbers fills this cell.</string>
+    <string name="hint_row_dot">Row %1$d · %2$s: every way to place these numbers leaves this cell empty.</string>
+    <string name="hint_column_dot">Column %1$d · %2$s: every way to place these numbers leaves this cell empty.</string>
+    <string name="hint_from_solution">No single row or column gives the next step. This cell is filled in the solution.</string>
+    <string name="solved">Solved.</string>
+    <string name="solution">The whole solution.</string>
+    <string name="solution_with_mistakes">The whole solution. Erase the crossed cells.</string>
+    <string name="unreadable">Couldn\'t read the outlined clues. Retake the photo.</string>
+    <string name="no_single_solution">These clues don\'t have a single solution. Retake the photo.</string>
+
+    <!-- Why no puzzle was found -->
+    <string name="no_grid">No puzzle found: nothing in the photo looks like a grid.</string>
+    <string name="cut_off_at_edge">No puzzle found: the puzzle is cut off at the edge of the photo.</string>
+    <string name="no_five_cell_rhythm">No puzzle found: the grid has no thick line every 5th cell.</string>
+    <string name="no_clue_strips">No puzzle found: the grid has no clues on two adjacent sides.</string>
+    <string name="corner_not_empty">No puzzle found: lines cross the corner between the clues.</string>
+
+    <!-- Other failures. %1$s is a technical detail in English. -->
+    <string name="photo_not_opened">Couldn\'t open the photo.</string>
+    <string name="something_went_wrong">Something went wrong: %1$s</string>
+    <string name="no_email_app">No email app found.</string>
+
+    <!-- The email with a problem photo. %1$s in the subject is the app's name. -->
+    <string name="email_subject">%1$s: problem with a photo</string>
+    <!-- %1$s is what the app said, %2$s its version, %3$s the phone's model, and %4$s the Android version. -->
+    <string name="email_body">What went wrong?\n\n\n---\nThe app said: %1$s\nVersion %2$s, %3$s, Android %4$s\nThe photo\'s location and other metadata were removed. The developers use the photo to fix problems and to improve and test how the app reads puzzles.</string>
+</resources>

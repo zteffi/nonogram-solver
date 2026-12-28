@@ -46,7 +46,7 @@ Today the tool only works on blank puzzles. A pen-filled cell breaks detection, 
 | Result when the page is wrong | A correction instead of a hint | Owner |
 | What a hint is | One cell that follows from a single row or column, given the page | Call, from three options the owner saw |
 | Hint kind | A cell to fill. When line logic finds only blank cells, a cell to dot. When it finds nothing, any unfilled cell of the solution, labeled as not a logical step | Owner (fill), call (fallbacks) |
-| Unsure clue | Stop with an error showing the doubtful clues outlined in red | Owner |
+| Unsure clue | Stop with an error showing the doubtful clues outlined in red. Since 2026-12-28, only when the clues as read don't have a single solution | Owner; the exception is a call |
 | Result look | Drawn on the owner's own photo (mockup A) | Owner |
 | Corrections | Every wrong cell is marked, not just the first | Call |
 | Detection approach | Mark wide ink blobs as covered, and let lines bridge long gaps only through covered ground | Owner chose the recommendation |
@@ -132,12 +132,13 @@ The hint uses one pass of single-line logic only, so each hint is something the 
 
 ### Facade
 
-`check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds a `PageVerdict`, a caption, and the overlay as JPEG bytes. As built, `PageVerdict` has these variants, with cells as `GridCell { row, column }` and lines as `GridLine { axis, index }`, both 0-based `u32`s (the caption counts from 1). A hint carries `cell`, `kind` and `line`, with no separate `logical` flag: `line` is `None` for a hint that isn't a logical step. `Axis` and `HintKind` come from `nonogram-core`. Plan 7 flattens whatever BoltFFI can't carry.
+`check_photo(photo: &[u8]) -> Result<PageCheck, PhotoError>` runs detection, the clue reader, the solver, `read_marks` and `check_page`, then draws the overlay. `PageCheck` holds a `PageVerdict`, a caption in English, and the overlay as JPEG bytes. The app words the verdict itself, in its own language; see `2026-12-28-slovak-design.md`. As built, `PageVerdict` has these variants, with cells as `GridCell { row, column }` and lines as `GridLine { axis, index, numbers }`, both 0-based `u32`s (the caption counts from 1). `numbers` holds the line's clues. A hint carries `cell`, `kind` and `line`, with no separate `logical` flag: `line` is `None` for a hint that isn't a logical step. `Axis` and `HintKind` come from `nonogram-core`. Plan 7 flattens whatever BoltFFI can't carry.
 
 - `Correction { cells }`: a red ✕ on each wrong cell. The caption reads "Erase the marked cells."
 - `Hint { cell, kind, line }`: the cell filled with the existing overlay blue for a fill, or given a blue dot for a dot. The caption names the line, 1-based, and its clues, for example "Row 4 · 8: every way to place these numbers fills this cell." A dot hint ends "leaves this cell empty." instead. As built after Plan 8, the hint's row or column isn't tinted: the owner found it confusing, and the caption names it. When `line` is `None`, the caption reads "No single row or column gives the next step. This cell is filled in the solution."
 - `Solved`: no marks. The caption reads "Solved."
-- `Unreadable { clues }`: when any clue is doubtful. The doubtful clue cells are outlined in red, as `render_overlay` does today. The caption reads "Couldn't read the outlined clues. Retake the photo."
+- `Solution { wrong }`: only from `Page::solve`. Every filled cell is tinted, and the cells that the page fills by mistake, listed in `wrong`, are crossed.
+- `Unreadable { clues }`: when a clue is doubtful and the clues as read don't have a single solution. A single solution settles the doubt: one misread clue makes the row and column totals differ, so there would be no solution. Of 6,000 simulated pairs of misreads that cancel out in the totals, about 1% still had a single solution. The doubtful clue cells are outlined in red, as `render_overlay` does today. The caption reads "Couldn't read the outlined clues. Retake the photo."
 - `NoSingleSolution`: when the reader is sure of every clue but the clues have no solution or more than one. No marks. The caption reads "These clues don't have a single solution. Retake the photo."
 
 `NoPuzzleFound` and the other `PhotoError`s stay errors: there's no lattice to draw on.

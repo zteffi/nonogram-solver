@@ -55,7 +55,7 @@ fn solving_a_page_gives_the_facades_solution() {
     let solved = page.solve().expect("solves the page");
 
     let expected = expected.solve().unwrap();
-    assert_eq!(solved.verdict, PageVerdict::Solved);
+    assert_eq!(solved.verdict, PageVerdict::Solution { wrong: Vec::new() });
     assert_eq!(solved.caption, expected.caption);
     assert!(solved.overlay == expected.overlay, "the overlays differ");
 }

@@ -43,7 +43,7 @@ fn solving_tints_every_filled_cell_and_no_other() {
 
     let solved = page.solve().unwrap().clone();
 
-    assert_eq!(solved.verdict, PageVerdict::Solved);
+    assert_eq!(solved.verdict, PageVerdict::Solution { wrong: Vec::new() });
     assert_eq!(solved.caption, "The whole solution.");
     let (photo, overlay) = (upright(&bytes), upright(&solved.overlay));
     for (row, line) in grid("clues/booklet-puzzle-03.solution.txt")
@@ -62,7 +62,7 @@ fn solving_after_a_hint_leaves_no_hint_to_follow() {
     let mut page = Page::check(&partly_solved("booklet-puzzle-03")).unwrap();
     page.next_hint().unwrap();
     let solved = page.solve().unwrap().clone();
-    assert_eq!(solved.verdict, PageVerdict::Solved);
+    assert_eq!(solved.verdict, PageVerdict::Solution { wrong: Vec::new() });
 
     assert!(page.next_hint().unwrap() == &solved, "the page changed");
 }
@@ -77,14 +77,20 @@ fn solving_a_page_with_mistakes_crosses_the_wrongly_filled_cells() {
     let PageVerdict::Correction { cells } = page.current().verdict.clone() else {
         panic!("{:?}", page.current().verdict)
     };
-    let wrongly_filled: Vec<&GridCell> = cells
-        .iter()
+    let wrongly_filled: Vec<GridCell> = cells
+        .into_iter()
         .filter(|c| solution[c.row as usize][c.column as usize] != '#')
         .collect();
     assert!(!wrongly_filled.is_empty(), "the fixture has a wrong fill");
 
     let solved = page.solve().unwrap();
 
+    assert_eq!(
+        solved.verdict,
+        PageVerdict::Solution {
+            wrong: wrongly_filled.clone()
+        }
+    );
     assert_eq!(
         solved.caption,
         "The whole solution. Erase the crossed cells."

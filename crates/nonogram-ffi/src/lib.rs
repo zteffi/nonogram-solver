@@ -32,12 +32,13 @@ pub struct GridCell {
     pub column: u32,
 }
 
-/// 0-based.
+/// A row or column, 0-based, and its clue numbers: none when it has no filled cells.
 #[data]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridLine {
     pub axis: Axis,
     pub index: u32,
+    pub numbers: Vec<u32>,
 }
 
 /// A clue number and where it is: its line, 0-based, and its index in the line.
@@ -64,7 +65,12 @@ pub enum PageVerdict {
         line: Option<GridLine>,
     },
     Solved,
-    /// The doubtful clues.
+    /// The whole solution, drawn on request. `wrong` lists the cells the page
+    /// fills by mistake, row by row; they're crossed.
+    Solution {
+        wrong: Vec<GridCell>,
+    },
+    /// The doubtful clues, when the clues as read don't have a single solution.
     Unreadable {
         clues: Vec<Clue>,
     },
@@ -76,19 +82,36 @@ pub enum PageVerdict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageCheck {
     pub verdict: PageVerdict,
+    /// What the verdict says, in English.
     pub caption: String,
     /// The upright photo with the verdict drawn on it, as a JPEG.
     pub overlay: Vec<u8>,
 }
 
-/// `message` is the facade error's `Display`.
+/// Why no puzzle was found.
+#[data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Nothing in the photo looks like a grid.
+    NoGrid,
+    /// A grid line runs into the edge of the photo.
+    CutOffAtEdge,
+    /// No run of thick lines every 5th cell.
+    NoFiveCellRhythm,
+    /// The grid's lines don't continue into clue strips on exactly two adjacent sides.
+    NoClueStrips,
+    /// Lines run through the corner where the clue strips meet.
+    CornerNotEmpty,
+}
+
+/// `message` is the facade error's `Display`, in English.
 #[data]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PhotoError {
     #[error("{message}")]
     ImageDecode { message: String },
     #[error("{message}")]
-    NoPuzzleFound { message: String },
+    NoPuzzleFound { reason: Reason, message: String },
     #[error("{message}")]
     ModelLoad { message: String },
     #[error("{message}")]
@@ -211,6 +234,7 @@ impl From<nonogram::GridLine> for GridLine {
         GridLine {
             axis: line.axis.into(),
             index: line.index,
+            numbers: line.numbers,
         }
     }
 }
@@ -238,10 +262,25 @@ impl From<nonogram::PageVerdict> for PageVerdict {
                 line: line.map(GridLine::from),
             },
             nonogram::PageVerdict::Solved => PageVerdict::Solved,
+            nonogram::PageVerdict::Solution { wrong } => PageVerdict::Solution {
+                wrong: wrong.into_iter().map(GridCell::from).collect(),
+            },
             nonogram::PageVerdict::Unreadable { clues } => PageVerdict::Unreadable {
                 clues: clues.into_iter().map(Clue::from).collect(),
             },
             nonogram::PageVerdict::NoSingleSolution => PageVerdict::NoSingleSolution,
+        }
+    }
+}
+
+impl From<nonogram::Reason> for Reason {
+    fn from(reason: nonogram::Reason) -> Reason {
+        match reason {
+            nonogram::Reason::NoGrid => Reason::NoGrid,
+            nonogram::Reason::CutOffAtEdge => Reason::CutOffAtEdge,
+            nonogram::Reason::NoFiveCellRhythm => Reason::NoFiveCellRhythm,
+            nonogram::Reason::NoClueStrips => Reason::NoClueStrips,
+            nonogram::Reason::CornerNotEmpty => Reason::CornerNotEmpty,
         }
     }
 }
@@ -251,7 +290,10 @@ impl From<nonogram::PhotoError> for PhotoError {
         let message = error.to_string();
         match error {
             nonogram::PhotoError::ImageDecode(_) => PhotoError::ImageDecode { message },
-            nonogram::PhotoError::NoPuzzleFound(_) => PhotoError::NoPuzzleFound { message },
+            nonogram::PhotoError::NoPuzzleFound(reason) => PhotoError::NoPuzzleFound {
+                reason: reason.into(),
+                message,
+            },
             nonogram::PhotoError::ModelLoad(_) => PhotoError::ModelLoad { message },
             nonogram::PhotoError::BadClues(_) => PhotoError::BadClues { message },
             nonogram::PhotoError::CluesDontFit { .. } => PhotoError::CluesDontFit { message },
@@ -262,7 +304,6 @@ impl From<nonogram::PhotoError> for PhotoError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nonogram::Reason;
 
     #[test]
     fn a_correction_keeps_its_cells_in_order() {
@@ -292,6 +333,7 @@ mod tests {
             line: Some(nonogram::GridLine {
                 axis: nonogram::Axis::Column,
                 index: 7,
+                numbers: vec![2, 1],
             }),
         };
 
@@ -302,7 +344,8 @@ mod tests {
                 kind: HintKind::Dot,
                 line: Some(GridLine {
                     axis: Axis::Column,
-                    index: 7
+                    index: 7,
+                    numbers: vec![2, 1],
                 }),
             }
         );
@@ -335,6 +378,20 @@ mod tests {
         assert_eq!(
             PageVerdict::from(nonogram::PageVerdict::NoSingleSolution),
             PageVerdict::NoSingleSolution
+        );
+    }
+
+    #[test]
+    fn a_solution_keeps_the_wrongly_filled_cells() {
+        let verdict = nonogram::PageVerdict::Solution {
+            wrong: vec![nonogram::GridCell { row: 2, column: 1 }],
+        };
+
+        assert_eq!(
+            PageVerdict::from(verdict),
+            PageVerdict::Solution {
+                wrong: vec![GridCell { row: 2, column: 1 }]
+            }
         );
     }
 
@@ -375,8 +432,9 @@ mod tests {
                 },
             ),
             (
-                nonogram::PhotoError::NoPuzzleFound(Reason::NoGrid),
+                nonogram::PhotoError::NoPuzzleFound(nonogram::Reason::NoGrid),
                 PhotoError::NoPuzzleFound {
+                    reason: Reason::NoGrid,
                     message: "no puzzle found: nothing in the photo looks like a grid".into(),
                 },
             ),
@@ -437,6 +495,7 @@ mod tests {
     #[test]
     fn an_errors_display_is_its_message() {
         let error = PhotoError::NoPuzzleFound {
+            reason: Reason::NoGrid,
             message: "no puzzle found: x".into(),
         };
 

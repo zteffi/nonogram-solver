@@ -33,7 +33,7 @@ pub fn hint(photo: &Path, out: &Path) -> ExitCode {
     }
 
     match check.verdict {
-        PageVerdict::Hint { .. } | PageVerdict::Solved => {
+        PageVerdict::Hint { .. } | PageVerdict::Solved | PageVerdict::Solution { .. } => {
             println!("{}", check.caption);
             ExitCode::SUCCESS
         }

@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A photo to send to the developers, and what the app said about it. */
-class ProblemPhoto(val photo: ByteArray, val appSaid: String)
+class ProblemPhoto(val photo: ByteArray, val appSaid: Sentence)
 
 class CheckViewModel(
     private val open: (ByteArray) -> HintSource = ::PageSource,

@@ -143,6 +143,26 @@ fn hints_on_partly_solved_pages_agree_with_the_solution() {
     }
 }
 
+/// Photos sent from the app, which used to answer "Couldn't read the outlined clues".
+#[test]
+fn photos_sent_from_the_app_get_a_hint() {
+    for name in [
+        "booklet-puzzle-30",
+        "booklet-puzzle-44",
+        "booklet-puzzle-48",
+    ] {
+        assert_hint_agrees(&check(&photo(name), name), name);
+    }
+}
+
+/// Sent from the app too: every cell is filled as in the solution.
+#[test]
+fn a_page_solved_in_marker_is_solved() {
+    let name = "booklet-puzzle-25";
+    let check = check(&partly_solved(name), name);
+    assert_eq!(check.verdict, PageVerdict::Solved, "{}", check.caption);
+}
+
 #[test]
 fn doubtful_clues_make_the_page_unreadable() {
     let name = "booklet-puzzle-31-d";
