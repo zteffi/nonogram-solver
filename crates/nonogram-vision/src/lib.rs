@@ -24,5 +24,5 @@ pub use marks::{draw_marks, read_marks};
 pub use overlay::{
     cross_cell, dot_cell, faint_dot_cell, fill_cells, fill_cells_faint, outline_cell, tint_line,
 };
-pub use photo::{ImageDecodeError, load_photo};
+pub use photo::{ImageDecodeError, load_photo, without_metadata};
 pub use structure::Reason;
