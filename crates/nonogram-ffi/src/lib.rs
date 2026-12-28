@@ -107,6 +107,12 @@ pub fn check_photo(photo: Vec<u8>) -> Result<PageCheck, PhotoError> {
     guarded(|| nonogram::check_photo(&photo)).map(PageCheck::from)
 }
 
+/// The photo without its metadata, as `nonogram::without_metadata` returns it.
+#[export]
+pub fn without_metadata(photo: Vec<u8>) -> Result<Vec<u8>, PhotoError> {
+    guarded(|| nonogram::without_metadata(&photo))
+}
+
 /// A checked photo that gives the step after each hint, as `nonogram::Page` does.
 /// BoltFFI classes are shared across threads, so the page sits behind a lock.
 #[export]
@@ -129,6 +135,11 @@ impl Page {
     /// Follows the current hint and returns the next step.
     pub fn next_hint(&self) -> Result<PageCheck, PhotoError> {
         guarded(|| self.page().next_hint().cloned()).map(PageCheck::from)
+    }
+
+    /// Shows the whole solution, when it's known.
+    pub fn solve(&self) -> Result<PageCheck, PhotoError> {
+        guarded(|| self.page().solve().cloned()).map(PageCheck::from)
     }
 }
 
