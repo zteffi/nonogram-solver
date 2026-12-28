@@ -149,6 +149,37 @@ impl Page {
         Ok(&self.current)
     }
 
+    /// Shows the whole solution, with a cross on every cell the page fills by
+    /// mistake. Without a known solution, the verdict stays as it is. Fails
+    /// only when the overlay can't be encoded.
+    pub fn solve(&mut self) -> Result<&PageCheck, PhotoError> {
+        let Some((solution, marks)) = &self.puzzle else {
+            return Ok(&self.current);
+        };
+        let (width, height) = (self.lattice.grid_width, self.lattice.grid_height);
+        let cells = || (0..height).flat_map(|row| (0..width).map(move |column| (row, column)));
+
+        let mut image = self.photo.clone();
+        let filled: Vec<bool> = cells().map(|(r, c)| solution.is_filled(r, c)).collect();
+        fill_cells(&mut image, &self.lattice, &filled);
+        let mut caption = "The whole solution.";
+        for (row, column) in cells() {
+            let marked = marks.get(row, column) == Mark::Filled;
+            if marked && !solution.is_filled(row, column) {
+                cross_cell(&mut image, &self.lattice, row, column);
+                caption = "The whole solution. Erase the crossed cells.";
+            }
+        }
+
+        self.current = PageCheck {
+            verdict: PageVerdict::Solved,
+            caption: caption.to_string(),
+            overlay: encode(&image)?,
+        };
+        self.hint = None;
+        Ok(&self.current)
+    }
+
     fn show(&mut self, verdict: PageVerdict, hint: Option<Hint>) -> Result<(), PhotoError> {
         self.current = PageCheck {
             caption: caption(&verdict, &self.clues),
