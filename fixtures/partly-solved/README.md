@@ -7,6 +7,7 @@ A photo's clues and solution are in `fixtures/clues/`, under the puzzle's name w
 | File | Puzzle | Grid | What's on the page | Wrong cells |
 |---|---|---|---|---|
 | `booklet-puzzle-03.jpg` | Booklet 3 | 20×15 | Black pen: a 14-cell fill along a row that touches the right frame, several column fills, a few dots. Puzzle 4 shows below | None reported |
+| `booklet-puzzle-25.jpg` | Booklet 25 | 20×20 | Solved in black marker, with large streaked fills and small dots. Puzzle 24 is cut off at the top. Sent from the app, which couldn't read it | None |
 | `booklet-puzzle-31.jpg` | Booklet 31 | 20×30 | Blue pen, hatched: the bottom four rows mostly filled, scattered short fills, dots down the first column | (27,18), (27,19), (27,20), (29,17), (29,18), (29,19) |
 | `booklet-puzzle-31-b.jpg` | Booklet 31 | 20×30 | The same page as `booklet-puzzle-31.jpg`, from a slightly different angle, with a pen tip beside the grid | (27,18), (27,19), (27,20), (29,17), (29,18), (29,19) |
 | `booklet-puzzle-31-c.jpg` | Booklet 31 | 20×30 | About half filled | (27,18), (27,19), (27,20), (29,17), (29,18), (29,19) |

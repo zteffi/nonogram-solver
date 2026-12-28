@@ -48,6 +48,12 @@ fn booklet_puzzle_03() {
 }
 
 #[test]
+fn booklet_puzzle_25() {
+    // Solved in black marker, with large solid fills along the bottom.
+    check("booklet-puzzle-25", (20, 20, 5, 5));
+}
+
+#[test]
 #[ignore = "bottom frame found over only 50%; rejected rather than risk a wrong lattice"]
 fn booklet_puzzle_31() {
     check("booklet-puzzle-31", (20, 30, 8, 6));

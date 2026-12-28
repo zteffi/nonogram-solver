@@ -53,6 +53,9 @@ const BORDER_QUANTILE: f64 = 0.05;
 /// A cell shows paper in its own light when its middle lies at least this share of the way from its borders'
 /// brightness up to its own; a fill keeps the middle dark, a shadow darkens middle and borders alike.
 const OWN_PAPER_MIN_MIDDLE: f64 = 0.75;
+/// A cell darker than this share of the page's paper shows no paper: it is filled, however streaked. Marker stays
+/// under a third, and paper in a deep shadow above it.
+const OWN_PAPER_MIN_SHARE_OF_PAGE: f64 = 0.35;
 /// Cells to each side whose own paper also counts, so a cell that a shadow's edge crosses is judged in the shadow's light.
 const OWN_PAPER_REACH: usize = 1;
 /// Paper shown darker than this share of the paper around is in shadow, and becomes the cell's paper; the page's
@@ -85,7 +88,11 @@ pub fn read_marks(photo: &RgbImage, lattice: &Lattice) -> Marks {
     let own: Vec<Option<f64>> = patches
         .iter()
         .zip(&brightness)
-        .map(|(patch, &bright)| own_paper(patch, bright))
+        .map(|(patch, &bright)| {
+            (bright >= OWN_PAPER_MIN_SHARE_OF_PAGE * page_paper)
+                .then(|| own_paper(patch, bright))
+                .flatten()
+        })
         .collect();
     let cells = patches
         .iter()
@@ -367,6 +374,22 @@ mod tests {
             }
         }
         only(&read(&clean), &[((3, 3), Mark::Filled)]);
+    }
+
+    /// A marker's strokes overlap unevenly, so a fill shows darker streaks along its edges.
+    #[test]
+    fn a_marker_fill_with_streaks_reads_filled() {
+        let mut image = PUZZLE.draw();
+        let mut fills = Vec::new();
+        for row in 2..5 {
+            for column in 3..8 {
+                let (x, y) = cell_origin(row, column);
+                draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(40, 40), Rgb([60; 3]));
+                draw_filled_rect_mut(&mut image, Rect::at(x, y).of_size(40, 6), Rgb([20; 3]));
+                fills.push(((row, column), Mark::Filled));
+            }
+        }
+        only(&read(&image), &fills);
     }
 
     #[test]

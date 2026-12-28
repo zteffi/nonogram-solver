@@ -70,7 +70,7 @@ Detection runs on a copy scaled to about 2000 px on the long side. The crops com
    - no line crosses the corner block where the strips meet.
 
    The strips' sides set the orientation. When several candidates pass, the largest grid wins.
-5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. The strip is sampled along the grid's own lines that cross into it, so on a turned page each sample stays inside one row or column of clue cells. The strip's depth is its width divided by the spacing at which its printed lines and digits repeat best: once per clue cell. When a strip shows no clear repeat, the depth falls back to its width rounded to whole grid cells. Strip lines are then spread evenly between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. This handles page curvature without a global dewarp.
+5. **Fill in the lattice.** Inside the grid, each line comes from its traced curve, or is interpolated between the nearest traced lines. The strip is sampled along the grid's own lines that cross into it, so on a turned page each sample stays inside one row or column of clue cells. The strip's depth is its width divided by the spacing at which its printed lines and digits repeat best: once per clue cell. When a strip shows no clear repeat, the depth falls back to its width rounded to whole grid cells. Strip lines are then spread between the grid's border and the strip's outer edge, a curve through the ends of the grid's lines. This handles page curvature without a global dewarp. Where the page curves away at the spine, the outer clue cells look narrower than the inner ones, so the strip's lines aren't spread evenly. Each half of the strip gets a bend: the one that puts its lines on the printed ones. Those run the whole strip and digits don't, so the median across the strip tells them apart. When fewer than three quarters of the lines show, the lines are spread evenly.
 6. **Crop the clue cells.** Warp each clue cell into a fixed 32×32 grayscale patch. The lattice is numbered in the puzzle's own orientation, so the patches come out upright.
 
 If no candidate passes, detection returns `NoPuzzleFound` with the largest candidate's reason: `NoGrid`, `CutOffAtEdge`, `NoFiveCellRhythm`, `NoClueStrips` or `CornerNotEmpty`. With `--debug-dir`, each step writes its intermediate image.
@@ -184,6 +184,6 @@ The sample photos carry GPS coordinates in their EXIF data. Before committing ph
 
 ## Open questions
 
-- Does this publisher print `0` for an empty line, or leave the strip blank? None of the 13 fixture puzzles has an empty line, so Plan 2 couldn't tell. Look for one while collecting photos in Plan 3.
+- Does this publisher print `0` for an empty line, or leave the strip blank? It leaves it blank: see row 11 of puzzle 30, added on 2026-12-28.
 
 **Resolved in Plan 2:** 32×32 patches are big enough. The smallest clue cells, in the 30×45 gray-booklet puzzle, measure about 40×39 pixels in the photo, and two-digit clues stay legible after the warp.

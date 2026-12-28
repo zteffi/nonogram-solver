@@ -298,14 +298,29 @@ fn build(candidate: &Candidate, grid: &Grid, flat: &GrayImage) -> Result<Lattice
 
     // Clue cells can be narrower than grid cells, so count them in the strip itself.
     let mut depth = [0usize; 4];
+    let mut ruled: [Option<Strip>; 4] = [None, None, None, None];
     for &(s, side) in &strips {
-        let edge = edge[s].as_ref().expect("a strip has an edge");
-        depth[s] =
-            strip_cells(grid, side, edge, width[s], flat).unwrap_or(width[s].round() as usize);
+        let edge = edge[s].take().expect("a strip has an edge");
+        let ink = straighten(grid, side, &edge, flat);
+        depth[s] = strip_cells(&ink.rows, width[s]).unwrap_or(width[s].round() as usize);
+        ruled[s] = Some(Strip {
+            depth: depth[s],
+            bend: strip_bend(&ink, depth[s]),
+            edge,
+        });
     }
 
-    let rows = Ruler::new(grid.rows, (depth[0], &edge[0]), (depth[1], &edge[1]));
-    let columns = Ruler::new(grid.columns, (depth[2], &edge[2]), (depth[3], &edge[3]));
+    let [top_strip, bottom_strip, left_strip, right_strip] = ruled;
+    let rows = Ruler {
+        chain: grid.rows,
+        before: top_strip,
+        after: bottom_strip,
+    };
+    let columns = Ruler {
+        chain: grid.columns,
+        before: left_strip,
+        after: right_strip,
+    };
     let (nh, nv) = (rows.count() + 1, columns.count() + 1);
     let photo: Vec<Point> = (0..nh)
         .flat_map(|i| (0..nv).map(move |j| (i, j)))
@@ -373,18 +388,11 @@ const RIDGE_REACH: f64 = 0.1;
 
 /// How many clue cells lie across a strip `width` grid cells wide.
 ///
-/// Straightens the strip so its own lines run straight across it, then finds
-/// the spacing at which its thin ink repeats best: printed strip lines,
+/// `rows` is the strip straightened, so its own lines run straight across it.
+/// Finds the spacing at which its thin ink repeats best: printed strip lines,
 /// dotted or thin, and digits centered in their cells all repeat once per
 /// clue cell. `None` when nothing repeats.
-fn strip_cells(
-    grid: &Grid,
-    side: Side,
-    edge: &Curve,
-    width: f64,
-    flat: &GrayImage,
-) -> Option<usize> {
-    let rows = straighten(grid, side, edge, flat);
+fn strip_cells(rows: &[Vec<f64>], width: f64) -> Option<usize> {
     let bins = rows.first()?.len();
     let bins_per_cell = (bins - 1) as f64 / width;
     let margin = (STRIP_MARGIN * bins_per_cell).round() as usize;
@@ -432,10 +440,124 @@ fn strip_cells(
     (cells > 0).then_some(cells)
 }
 
-/// The strip's darkness straightened into rows, one per pixel along the grid's
-/// border. Each row runs from the border (first bin) to the strip's outer
+/// The strongest bend searched. At 0.2, the middle line of an 8-cell strip is 0.4 cells off even spacing.
+const MAX_BEND: f64 = 0.2;
+const BEND_STEP: f64 = 0.01;
+/// Least darkness that shows a printed line, on `darkness`'s scale.
+const STRIP_LINE_INK: f64 = 0.01;
+/// Least share of a strip's inner lines that must show for its bend to count.
+const MIN_LINES_SHOWN: f64 = 0.75;
+
+/// Where a strip line lies between the grid's border (0) and the strip's
+/// outer edge (1), when evenly spaced lines would put it at `t`. A page that
+/// curves away beside the grid shows the outer cells narrower, which is a
+/// positive bend.
+fn bent(t: f64, bend: f64) -> f64 {
+    t + bend * t * (1.0 - t)
+}
+
+/// A strip's bend along the grid's border, changing evenly from `first` at
+/// position `from` to `last` at `to`: a page often curves more at one end.
+#[derive(Debug, Clone, Copy)]
+struct Bend {
+    from: f64,
+    to: f64,
+    first: f64,
+    last: f64,
+}
+
+impl Bend {
+    fn at(&self, position: f64) -> f64 {
+        let t = (position - self.from) / (self.to - self.from).max(1.0);
+        self.first + (self.last - self.first) * t.clamp(0.0, 1.0)
+    }
+}
+
+/// The bend that puts a strip's `cells` on its printed lines, fitted on each
+/// half of the strip. 0 where too few lines show.
+fn strip_bend(strip: &Straightened, cells: usize) -> Bend {
+    let rows = &strip.rows;
+    let whole = fit_bend(rows, cells).unwrap_or(0.0);
+    let (first, last) = rows.split_at(rows.len() / 2);
+    let [a, b] = [first, last].map(|half| fit_bend(half, cells).unwrap_or(whole));
+    // Each half's bend is the one at its middle, a quarter in from the strip's end.
+    let slope = (b - a) / 2.0;
+    Bend {
+        from: strip.from,
+        to: strip.to,
+        first: (a - slope).clamp(-MAX_BEND, MAX_BEND),
+        last: (b + slope).clamp(-MAX_BEND, MAX_BEND),
+    }
+}
+
+/// The one bend that puts `cells` best on the lines printed across `rows`,
+/// or `None` when too few lines show.
+///
+/// A printed line runs along the whole strip and a digit doesn't, so the
+/// median over the rows keeps the lines and drops even a column of 1s.
+fn fit_bend(rows: &[Vec<f64>], cells: usize) -> Option<f64> {
+    let bins = rows.first().map_or(0, Vec::len);
+    if cells < 2 || bins < 2 * cells {
+        return None;
+    }
+    let reach = (RIDGE_REACH * (bins - 1) as f64 / cells as f64)
+        .round()
+        .max(2.0) as usize;
+    // Allow a line to wander by a bin between rows.
+    let inked: Vec<Vec<f64>> = rows
+        .iter()
+        .map(|row| {
+            let ridges = ridges(row, reach);
+            (0..bins)
+                .map(|b| {
+                    ridges[b.saturating_sub(1)..(b + 2).min(bins)]
+                        .iter()
+                        .copied()
+                        .fold(0.0, f64::max)
+                })
+                .collect()
+        })
+        .collect();
+    let lines: Vec<f64> = (0..bins)
+        .map(|b| median(&inked.iter().map(|row| row[b]).collect::<Vec<_>>()))
+        .collect();
+    let ink_under = |bend: f64| -> Vec<f64> {
+        (1..cells)
+            .map(|k| {
+                let at = bent(k as f64 / cells as f64, bend) * (bins - 1) as f64;
+                let (b, f) = (at.floor() as usize, at.fract());
+                (1.0 - f) * lines[b] + f * lines[(b + 1).min(bins - 1)]
+            })
+            .collect()
+    };
+    // Smallest bends first, so a stronger one must show more ink to win.
+    let steps = (MAX_BEND / BEND_STEP).round() as i32;
+    let (mut best, mut most) = (0.0, ink_under(0.0).iter().sum::<f64>());
+    for bend in (1..=steps).flat_map(|k| [k, -k]) {
+        let bend = f64::from(bend) * BEND_STEP;
+        let ink = ink_under(bend).iter().sum::<f64>();
+        if ink > most {
+            (best, most) = (bend, ink);
+        }
+    }
+    let shown = ink_under(best)
+        .iter()
+        .filter(|&&ink| ink >= STRIP_LINE_INK)
+        .count();
+    (shown as f64 >= MIN_LINES_SHOWN * (cells - 1) as f64).then_some(best)
+}
+
+/// A strip's darkness straightened into rows, one per pixel along the grid's
+/// border from `from` to `to`.
+struct Straightened {
+    from: f64,
+    to: f64,
+    rows: Vec<Vec<f64>>,
+}
+
+/// Straightens a strip. Each row runs from the border (first bin) to the strip's outer
 /// edge (last bin), with one bin per pixel of the strip's median width.
-fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Vec<f64>> {
+fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Straightened {
     let border = grid.border(side);
     let point = |position: f64, offset: f64| match side {
         Side::Top | Side::Bottom => Point {
@@ -464,9 +586,13 @@ fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Ve
         .map(|&p| (edge.at(p) - border.curve.at(p)).abs())
         .collect();
     let bins = median(&widths).round() as usize;
-    if bins < 2 {
-        return Vec::new();
-    }
+    let (Some(&from), Some(&to), true) = (positions.first(), positions.last(), bins >= 2) else {
+        return Straightened {
+            from: 0.0,
+            to: 0.0,
+            rows: Vec::new(),
+        };
+    };
     // Each row follows the grid's lines that cross the border, so in a turned
     // photo it stays inside one column of clue cells instead of cutting across them.
     let across = match side {
@@ -480,7 +606,7 @@ fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Ve
         };
         (at_border, &line.curve)
     }));
-    positions
+    let rows = positions
         .iter()
         .map(|&p| {
             // The lines either side of `p` at the border, and how far between them it lies.
@@ -512,7 +638,8 @@ fn straighten(grid: &Grid, side: Side, edge: &Curve, flat: &GrayImage) -> Vec<Ve
                 })
                 .collect()
         })
-        .collect()
+        .collect();
+    Straightened { from, to, rows }
 }
 
 /// Keeps each line that crosses the border at least a pixel past the one
@@ -558,31 +685,36 @@ fn darkness(flat: &GrayImage, p: Point) -> f64 {
 /// outer edge of the strip before the grid.
 struct Ruler<'a> {
     chain: &'a Chain,
-    before: Option<(usize, &'a Curve)>,
-    after: Option<(usize, &'a Curve)>,
+    before: Option<Strip>,
+    after: Option<Strip>,
 }
 
-impl<'a> Ruler<'a> {
-    fn new(
-        chain: &'a Chain,
-        before: (usize, &'a Option<Curve>),
-        after: (usize, &'a Option<Curve>),
-    ) -> Ruler<'a> {
-        let strip = |(depth, edge): (usize, &'a Option<Curve>)| edge.as_ref().map(|e| (depth, e));
-        Ruler {
-            chain,
-            before: strip(before),
-            after: strip(after),
-        }
-    }
+/// A clue strip's lines: `depth` cells from the grid's border to `edge`,
+/// spaced as `bent` puts them.
+struct Strip {
+    depth: usize,
+    bend: Bend,
+    edge: Curve,
+}
 
+impl Strip {
+    /// The offset at `position` of the line `cells` out from the border, whose own offset is `border`.
+    fn offset(&self, cells: usize, position: f64, border: f64) -> f64 {
+        let t = bent(cells as f64 / self.depth as f64, self.bend.at(position));
+        (1.0 - t) * border + t * self.edge.at(position)
+    }
+}
+
+impl Ruler<'_> {
     fn before_depth(&self) -> usize {
-        self.before.map_or(0, |(depth, _)| depth)
+        self.before.as_ref().map_or(0, |strip| strip.depth)
     }
 
     /// Cells from the first line to the last.
     fn count(&self) -> usize {
-        self.before_depth() + self.chain.total() + self.after.map_or(0, |(depth, _)| depth)
+        self.before_depth()
+            + self.chain.total()
+            + self.after.as_ref().map_or(0, |strip| strip.depth)
     }
 
     /// The offset of line `index` at `position` along it.
@@ -590,17 +722,15 @@ impl<'a> Ruler<'a> {
         let known = &self.chain.known;
         let before = self.before_depth();
         if index < before {
-            // Strip lines are spread evenly between the grid's border and the strip's edge.
-            let (depth, edge) = self.before.expect("index is in the strip");
-            let t = (before - index) as f64 / depth as f64;
-            return (1.0 - t) * self.known_at(0, position) + t * edge.at(position);
+            let strip = self.before.as_ref().expect("index is in the strip");
+            return strip.offset(before - index, position, self.known_at(0, position));
         }
         let cell = index - before;
         let total = self.chain.total();
         if cell > total {
-            let (depth, edge) = self.after.expect("index is in the strip");
-            let t = (cell - total) as f64 / depth as f64;
-            return (1.0 - t) * self.known_at(known.len() - 1, position) + t * edge.at(position);
+            let strip = self.after.as_ref().expect("index is in the strip");
+            let border = self.known_at(known.len() - 1, position);
+            return strip.offset(cell - total, position, border);
         }
         // Inside the grid, interpolate between the nearest lines found on either
         // side. A line found only in part, such as beside pen fills, counts
@@ -810,6 +940,77 @@ mod tests {
                 (p.x - f64::from(x)).abs() < 1.5 && (p.y - f64::from(y)).abs() < 1.5,
                 "point ({row}, {column}) is at {p:?}, drawn at ({x}, {y})"
             );
+        }
+    }
+
+    /// A strip 200 pixels long and 270 wide with 9 clue cells, its lines bent
+    /// by `first` at one end to `last` at the other, and a stem in every cell, as in a column of 1s.
+    fn bent_strip(first: f64, last: f64) -> Straightened {
+        let rows = (0..200)
+            .map(|r| {
+                let bend = first + (last - first) * f64::from(r) / 199.0;
+                let mut row = vec![0.0; 271];
+                for k in 0..9 {
+                    let at = |t: f64| (bent(t, bend) * 270.0).round() as usize;
+                    row[at(f64::from(k) / 9.0)] = 0.3;
+                    // Digits take up under half of each cell's height.
+                    if r % 20 < 9 {
+                        row[at((f64::from(k) + 0.45) / 9.0)] = 1.0;
+                    }
+                }
+                row
+            })
+            .collect();
+        Straightened {
+            from: 100.0,
+            to: 300.0,
+            rows,
+        }
+    }
+
+    #[test]
+    fn a_strips_bend_can_change_along_it() {
+        for (first, last) in [(0.15, 0.05), (0.0, 0.12), (0.1, 0.1), (0.0, 0.0)] {
+            let bend = strip_bend(&bent_strip(first, last), 9);
+            for (position, want) in [(100.0, first), (200.0, (first + last) / 2.0), (300.0, last)] {
+                let got = bend.at(position);
+                assert!(
+                    (got - want).abs() < 0.03,
+                    "{first} to {last}: {got:.3} at {position}, expected {want:.3}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_strip_without_printed_lines_has_no_bend() {
+        let mut strip = bent_strip(0.15, 0.05);
+        for row in strip.rows.iter_mut().flatten() {
+            if *row < 1.0 {
+                *row = 0.0;
+            }
+        }
+        assert_eq!(strip_bend(&strip, 9).at(200.0), 0.0);
+    }
+
+    /// Beside a spine the page curves away, and the outer clue cells look narrower than the inner ones.
+    #[test]
+    fn strip_lines_follow_a_curved_page() {
+        for bend in [-0.12, 0.06, 0.12] {
+            let sketch = Sketch {
+                left_bend: bend,
+                ..Sketch::new((15, 10), (4, 9))
+            };
+            let lattice = lattice_of(&sketch.draw()).unwrap();
+            assert_eq!(summary(&lattice), (Orientation::Upright, 15, 10, 4, 9));
+            for column in 0..=9 {
+                let (p, (x, _)) = (lattice.point(9, column), sketch.at(9, column));
+                assert!(
+                    (p.x - f64::from(x)).abs() < 2.0,
+                    "bend {bend}: line {column} is at {:.1}, drawn at {x}",
+                    p.x
+                );
+            }
         }
     }
 

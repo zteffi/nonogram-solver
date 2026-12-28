@@ -69,6 +69,11 @@ fn booklet_puzzle_27() {
 }
 
 #[test]
+fn booklet_puzzle_30() {
+    check("booklet-puzzle-30", (30, 30, 8, 8));
+}
+
+#[test]
 fn booklet_puzzle_31() {
     check("booklet-puzzle-31", (20, 30, 8, 6));
 }
@@ -97,6 +102,18 @@ fn booklet_puzzle_41_beside_the_spine() {
     let top = imageops::crop_imm(&full, 0, 0, 3000, 1790).to_image();
     let lattice = detect(&top, None).unwrap();
     assert_eq!(summary(&lattice), (Orientation::Upright, 25, 15, 5, 6));
+}
+
+#[test]
+fn booklet_puzzle_44() {
+    // Puzzle 43, cut off at the top, sits above it on a page that curves at the spine.
+    check("booklet-puzzle-44", (25, 20, 5, 5));
+}
+
+#[test]
+fn booklet_puzzle_48() {
+    // The page curves away at the spine, so the outer row clue cells look narrower.
+    check("booklet-puzzle-48", (30, 20, 7, 9));
 }
 
 #[test]

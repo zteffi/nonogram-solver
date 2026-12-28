@@ -58,6 +58,11 @@ fn booklet_puzzle_27() {
 }
 
 #[test]
+fn booklet_puzzle_30() {
+    check("booklet-puzzle-30");
+}
+
+#[test]
 fn booklet_puzzle_31() {
     check("booklet-puzzle-31");
 }
@@ -75,6 +80,16 @@ fn booklet_puzzle_36() {
 #[test]
 fn booklet_puzzle_42() {
     check("booklet-puzzle-42");
+}
+
+#[test]
+fn booklet_puzzle_44() {
+    check("booklet-puzzle-44");
+}
+
+#[test]
+fn booklet_puzzle_48() {
+    check("booklet-puzzle-48");
 }
 
 #[test]
@@ -144,6 +159,12 @@ fn check_marks(name: &str, floor: f64) {
 #[test]
 fn partly_solved_03() {
     check_marks("booklet-puzzle-03", 100.0);
+}
+
+/// Solid black marker, with streaks in the large fills.
+#[test]
+fn partly_solved_25() {
+    check_marks("booklet-puzzle-25", 96.0);
 }
 
 #[test]

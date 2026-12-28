@@ -14,6 +14,9 @@ pub struct Sketch {
     pub cell: i32,
     /// Clue cells' size across their strip, when it differs from `cell`.
     pub clue_cell: Option<i32>,
+    /// How far the left strip's lines bulge outward, as on a page that curves
+    /// away beside the grid. At 0 they're evenly spaced.
+    pub left_bend: f64,
     pub grid: (usize, usize),
     /// Clue cells above the grid and left of it.
     pub depths: (usize, usize),
@@ -30,6 +33,7 @@ impl Sketch {
             origin: (60, 50),
             cell: 24,
             clue_cell: None,
+            left_bend: 0.0,
             grid,
             depths,
             rhythm: true,
@@ -44,8 +48,11 @@ impl Sketch {
             let clue = self.clue_cell.unwrap_or(self.cell);
             line.min(depth) as i32 * clue + line.saturating_sub(depth) as i32 * self.cell
         };
+        // The share of the left strip between `column` and the grid.
+        let t = left.saturating_sub(column) as f64 / left.max(1) as f64;
+        let bulge = self.left_bend * t * (1.0 - t) * f64::from(offset(left, left));
         (
-            self.origin.0 + offset(column, left),
+            self.origin.0 + offset(column, left) - bulge.round() as i32,
             self.origin.1 + offset(row, top),
         )
     }
