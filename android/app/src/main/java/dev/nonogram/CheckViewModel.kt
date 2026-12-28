@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import dev.nonogram.ffi.HintKind
 import dev.nonogram.ffi.PageCheck
 import dev.nonogram.ffi.PageVerdict
+import dev.nonogram.ffi.withoutMetadata
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,16 +19,25 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** A photo to send to the developers, and what the app said about it. */
+class ProblemPhoto(val photo: ByteArray, val appSaid: String)
+
 class CheckViewModel(
     private val open: (ByteArray) -> HintSource = ::PageSource,
+    private val clean: (ByteArray) -> ByteArray = ::withoutMetadata,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     var screen by mutableStateOf<Screen>(Screen.Start)
         private set
 
-    /** True while a next hint runs. */
+    /** True while a next hint or the solution runs. */
     var busy by mutableStateOf(false)
         private set
+
+    /** The photo on screen, as it was read. Null when its metadata couldn't be removed. */
+    private var photo by mutableStateOf<ByteArray?>(null)
+
+    val canSend get() = photo != null
 
     private var page: HintSource? = null
 
@@ -43,14 +53,18 @@ class CheckViewModel(
         val checked = generation
         screen = Screen.Working
         viewModelScope.launch {
+            var bytes: ByteArray? = null
             var opened: HintSource? = null
             val shown = withContext(worker) {
                 native.withLock {
-                    timed("photo checked") { screenFor { open(read()).also { opened = it }.untilFill() } }
+                    timed("photo checked") {
+                        screenFor { open(read().also { bytes = it }).also { opened = it }.untilFill() }
+                    }
                 }
             }
             if (checked == generation) {
                 page = opened
+                photo = bytes.takeUnless { shown is Screen.Error && !shown.decoded }
                 screen = shown
             } else {
                 opened?.let(::closeLater)
@@ -58,15 +72,31 @@ class CheckViewModel(
         }
     }
 
-    /** Follows the hint on screen and shows the next step. Ignored while one runs. */
-    fun nextHint() {
+    /** Follows the hint on screen and shows the next step. Ignored while a step runs. */
+    fun nextHint() = step("next hint") { it.untilFill(it.nextHint()) }
+
+    /** Shows the whole solution. Ignored while a step runs. */
+    fun solve() = step("solution") { it.solve() }
+
+    /** The photo on screen without its metadata, or null when there's none to send. */
+    suspend fun problemPhoto(): ProblemPhoto? {
+        val photo = photo ?: return null
+        val appSaid = when (val screen = screen) {
+            is Screen.Result -> screen.caption
+            is Screen.Error -> screen.message
+            else -> return null
+        }
+        return ProblemPhoto(withContext(worker) { clean(photo) }, appSaid)
+    }
+
+    private fun step(what: String, take: (HintSource) -> PageCheck) {
         val page = page ?: return
         if (busy) return
         busy = true
         val checked = generation
         viewModelScope.launch {
             val shown = withContext(worker) {
-                native.withLock { timed("next hint") { screenFor { page.nextHint().let { page.untilFill(it) } } } }
+                native.withLock { timed(what) { screenFor { take(page) } } }
             }
             if (checked == generation) {
                 screen = shown
@@ -89,6 +119,7 @@ class CheckViewModel(
         busy = false
         page?.let(::closeLater)
         page = null
+        photo = null
     }
 
     /** Closes the page once no call on it is running. Outlives viewModelScope, for onCleared. */

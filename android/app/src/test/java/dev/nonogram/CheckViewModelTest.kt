@@ -4,6 +4,7 @@ import dev.nonogram.ffi.GridCell
 import dev.nonogram.ffi.HintKind
 import dev.nonogram.ffi.PageCheck
 import dev.nonogram.ffi.PageVerdict
+import dev.nonogram.ffi.PhotoError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -13,6 +14,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -35,6 +39,8 @@ class CheckViewModelTest {
             return current()
         }
 
+        override fun solve() = PageCheck(PageVerdict.Solved, "solution", byteArrayOf())
+
         override fun close() {
             closes += 1
         }
@@ -50,6 +56,8 @@ class CheckViewModelTest {
             nextHints += 1
             return current()
         }
+
+        override fun solve() = error("not solved in these tests")
 
         override fun close() {}
     }
@@ -147,5 +155,91 @@ class CheckViewModelTest {
         val screen = model.screen as Screen.Result
         assertEquals("Solved.", screen.caption)
         assertEquals(false, screen.canGoOn)
+    }
+
+    @Test
+    fun solve_shows_the_whole_solution() = runTest(dispatcher) {
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        model.solve()
+        advanceUntilIdle()
+
+        assertEquals("solution", caption())
+        assertFalse(model.busy)
+    }
+
+    @Test
+    fun solve_is_ignored_while_a_next_hint_runs() = runTest(dispatcher) {
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        model.nextHint()
+        model.solve()
+        advanceUntilIdle()
+
+        assertEquals("hint 2", caption())
+    }
+
+    /** A model whose pages fail to open with `error`, and whose metadata removal negates each byte. */
+    private fun failingModel(error: Exception) =
+        CheckViewModel(open = { throw error }, clean = ::negated, worker = dispatcher)
+
+    private fun negated(bytes: ByteArray) = ByteArray(bytes.size) { (-bytes[it]).toByte() }
+
+    @Test
+    fun a_checked_photo_is_sent_without_its_metadata_and_with_what_the_app_said() = runTest(dispatcher) {
+        val unreadable = PageCheck(PageVerdict.Unreadable(emptyList()), "Couldn't read the outlined clues.", byteArrayOf())
+        val model = CheckViewModel(
+            open = { ScriptedPage(listOf(unreadable)) },
+            clean = ::negated,
+            worker = dispatcher,
+        )
+        model.check { byteArrayOf(1, 2) }
+        advanceUntilIdle()
+
+        assertTrue(model.canSend)
+        val problem = model.problemPhoto()!!
+        assertEquals(listOf<Byte>(-1, -2), problem.photo.toList())
+        assertEquals("Couldn't read the outlined clues.", problem.appSaid)
+    }
+
+    @Test
+    fun a_photo_without_a_puzzle_can_be_sent() = runTest(dispatcher) {
+        val model = failingModel(PhotoError.NoPuzzleFound("no puzzle found"))
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        assertTrue(model.canSend)
+        assertEquals("no puzzle found", model.problemPhoto()!!.appSaid)
+    }
+
+    /** Its metadata can't be removed, so it could give away where it was taken. */
+    @Test
+    fun a_file_that_isnt_a_readable_photo_cant_be_sent() = runTest(dispatcher) {
+        val model = failingModel(PhotoError.ImageDecode("can't decode the photo"))
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        assertFalse(model.canSend)
+        assertNull(model.problemPhoto())
+    }
+
+    @Test
+    fun nothing_can_be_sent_when_the_photo_couldnt_be_opened() = runTest(dispatcher) {
+        model.check { error("couldn't open the photo") }
+        advanceUntilIdle()
+
+        assertFalse(model.canSend)
+    }
+
+    @Test
+    fun starting_over_forgets_the_photo() = runTest(dispatcher) {
+        model.check { byteArrayOf(1) }
+        advanceUntilIdle()
+
+        model.startOver()
+
+        assertFalse(model.canSend)
     }
 }

@@ -9,6 +9,9 @@ interface HintSource : AutoCloseable {
 
     /** Follows the current hint and returns the next step. */
     fun nextHint(): PageCheck
+
+    /** Shows the whole solution, when it's known. */
+    fun solve(): PageCheck
 }
 
 /** The Rust page behind [HintSource]. Its constructor checks the photo. */
@@ -18,6 +21,8 @@ class PageSource(photo: ByteArray) : HintSource {
     override fun current() = page.current()
 
     override fun nextHint() = page.nextHint()
+
+    override fun solve() = page.solve()
 
     override fun close() = page.close()
 }

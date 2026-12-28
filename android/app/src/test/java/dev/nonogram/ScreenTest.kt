@@ -66,6 +66,31 @@ class ScreenTest {
     }
 
     @Test
+    fun a_page_with_a_known_solution_left_to_fill_can_be_solved() {
+        val verdicts = listOf(
+            PageVerdict.Hint(GridCell(0u, 0u), HintKind.FILL, null),
+            PageVerdict.Correction(listOf(GridCell(0u, 1u))),
+        )
+
+        for (verdict in verdicts) {
+            assertTrue("$verdict", resultFor(verdict, "caption").canSolve)
+        }
+    }
+
+    @Test
+    fun other_verdicts_cant_be_solved() {
+        val verdicts = listOf(
+            PageVerdict.Solved,
+            PageVerdict.Unreadable(emptyList()),
+            PageVerdict.NoSingleSolution,
+        )
+
+        for (verdict in verdicts) {
+            assertFalse("$verdict", resultFor(verdict, "caption").canSolve)
+        }
+    }
+
+    @Test
     fun no_puzzle_found_shows_the_error_message() {
         val screen = screenFor {
             throw PhotoError.NoPuzzleFound("no puzzle found: nothing in the photo looks like a grid")
